@@ -14,7 +14,8 @@
 
 #define SR 22050.0f
 
-static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN};
+static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN,
+    .ins = {{50, 100, 50, 50}, {50, 100, 50, 50}, {50, 100, 50, 50}, {50, 100, 50, 50}}};
 static event_t event;
 static volatile uint8_t playing = 1, frozen;
 static volatile uint8_t speed = 50;                    /* SELECT: the length of a slot, 8 s (0) .. 4 s (50) .. 2 s (100) */
@@ -71,10 +72,10 @@ static void mood_apply(void)
     gritv = m[S_DRONE];
     lvl_sub = 1.0f + 0.4f * m[S_SUB]; lvl_pad = 1.0f + 0.4f * m[S_PAD];
     glide_k = 1.0f / ((0.04f + 1.8f * S) * SR);
-    float base = 8.0f * fm_exp2f(-2.0f * (float)speed * 0.01f);
+    float base = 32.0f * fm_exp2f(-2.0f * (float)speed * 0.01f);
     slot_len = base * (1.0f - 0.15f * m[S_PIANO] + 0.25f * m[S_PAD]);
-    pn_gap = 1.25f * (1.0f - 0.35f * m[S_PIANO] + 0.4f * m[S_SUB]) * (slot_len / 4.0f);
-    pn_count = m[S_SUB] > 0.55f ? 2 : m[S_PIANO] > 0.6f ? 4 : 3;
+    pn_gap = slot_len * (0.28f - 0.1f * m[S_PIANO] + 0.08f * m[S_SUB]);
+    pn_count = m[S_PIANO] > 0.5f ? 2 : 1;
 }
 
 /* ---- SUB */
@@ -253,9 +254,9 @@ static void sound_slot(void)
         pd.bright = (float)y->v * 0.25f; senv_hit(&pd.e, y->c, 2.0f); vu[S_PAD] = 1.0f;
     } else for (int k = 0; k < 4; k++) pd.gt[k] = 0.0f;
     /* DRONE: it changes every other slot and holds its note through the next; a new note comes in beside the old, which fades out (no glide) */
-    if (!(lang.slot & 1u)) {
+    if (lang.slot % DH == 0) {
         if (!sp[S_DRONE].muted && (n = lang_notes(&lang, S_DRONE, pos, notes)) > 0) {
-            const syl_t *y = &sp[S_DRONE].s[(lang.slot & ~1u) % NSYL];
+            const syl_t *y = &sp[S_DRONE].s[(lang.slot / DH) % NSYL];
             int changed = 0;
             for (int v = 0; v < 2; v++) {
                 float f = v < n ? midi_hz((float)notes[v]) : 0.0f;
@@ -331,6 +332,16 @@ static void engine_frame(float *outl, float *outr)
     t[T_DRONE][0] = dl * LEVEL[S_DRONE]; t[T_DRONE][1] = dr * LEVEL[S_DRONE];
     t[T_SUB][0] = t[T_SUB][1] = x[S_SUB] * LEVEL[S_SUB];
     t[T_PAD][0] = t[T_PAD][1] = x[S_PAD] * LEVEL[S_PAD];
+    {   static float lp[NT][2];                           /* per voice: LEVEL, and TONE as a one-pole low-pass */
+        for (int i = 0; i < NT; i++) {
+            float gl = (float)lang.ins[i][0] * 0.02f, a = 1.0f;
+            if (lang.ins[i][1] < 99) a = fm_clampf(0.0285f * fm_exp2f((float)lang.ins[i][1] * 0.0663f), 0.002f, 1.0f);   /* ~200 Hz .. open */
+            for (int c = 0; c < 2; c++) {
+                t[i][c] *= gl;
+                if (a < 1.0f) { lp[i][c] += (t[i][c] - lp[i][c]) * a; t[i][c] = lp[i][c]; } else lp[i][c] = t[i][c];
+            }
+        }
+    }
     for (int i = 0; i < NT; i++) dry[i] = 0.5f * (t[i][0] + t[i][1]);
     {
         float sp = s16();

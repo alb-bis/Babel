@@ -60,7 +60,7 @@ int main(void)
         int div = 0, holders = 0; uint8_t prev_h = 255, prev_mode = g.mode; long hold_run = 0;
         for (int n = 0; n < 6000; n++) {
             event_t ev;
-            lang_slot(&g, 4.0f, &ev);
+            lang_slot(&g, 16.0f, &ev);
             slots++;
             if (ev.kind == EV_LEARN) learn++;
             if (ev.kind == EV_LEARN || ev.kind == EV_KEEP || ev.kind == EV_SAME) teach++;

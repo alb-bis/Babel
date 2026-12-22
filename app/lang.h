@@ -25,6 +25,7 @@ typedef struct {
     uint8_t solve, coagula, ascendit, renovat;          /* 0..100; RENOVAT 0 = auto, 1..4 = PIANO, DRONE, SUB, PAD */
     uint8_t base_mode, mode, holder;
     float mood[NS];                                      /* 0..1 each: how far each humour has taken over */
+    uint8_t ins[NS][4];                                  /* per voice: LEVEL, TONE, TALK, EAR (0..100) */
     uint32_t slot, rnd, held;
 } lang_t;
 
@@ -74,9 +75,10 @@ static int clash_pc(int a, int b) { int d = (a - b + 12) % 12; if (d > 6) d = 12
 
 /* The DRONE changes slowly: it holds the syllable it took on an even slot through the next one. So a "slot" for harmony is one of six
  * (the three syllables times the two beats of a hold), and the drone's syllable in it is the one of the slot its hold began on. */
-#define NVS 6
-static syl_t *syl_at(lang_t *g, int who, int vs) { return &g->sp[who].s[who == S_DRONE ? ((vs & ~1) % NSYL) : (vs % NSYL)]; }
-static const syl_t *csyl_at(const lang_t *g, int who, int vs) { return &g->sp[who].s[who == S_DRONE ? ((vs & ~1) % NSYL) : (vs % NSYL)]; }
+#define DH 4                                            /* the drone holds a syllable for this many slots */
+#define NVS 12                                          /* lcm(DH, NSYL) */
+static syl_t *syl_at(lang_t *g, int who, int vs) { return &g->sp[who].s[who == S_DRONE ? ((vs / DH) % NSYL) : (vs % NSYL)]; }
+static const syl_t *csyl_at(const lang_t *g, int who, int vs) { return &g->sp[who].s[who == S_DRONE ? ((vs / DH) % NSYL) : (vs % NSYL)]; }
 
 /* does the syllable of `who` clash with any other voice's own notes in this slot? (the PAD's chord is not tested against itself) */
 static int clashes(const lang_t *g, int mode, int who, int deg, int pos)
@@ -91,7 +93,7 @@ static int clashes(const lang_t *g, int mode, int who, int deg, int pos)
     return 0;
 }
 
-static int sylidx(int who, int vs) { return who == S_DRONE ? ((vs & ~1) % NSYL) : (vs % NSYL); }
+static int sylidx(int who, int vs) { return who == S_DRONE ? ((vs / DH) % NSYL) : (vs % NSYL); }
 /* would degree `deg` for `who`, in the syllable that serves slot `vs`, clash in any of the slots that syllable serves? */
 static int clashes_all(const lang_t *g, int mode, int who, int deg, int vs)
 {
@@ -160,7 +162,9 @@ static int near_allowed(int who, int deg)
 static void lang_reset(lang_t *g, uint32_t seed)
 {
     uint8_t keep[5] = {g->solve, g->coagula, g->ascendit, g->renovat, g->base_mode};
+    uint8_t kins[NS][4]; memcpy(kins, g->ins, sizeof kins);
     memset(g, 0, sizeof *g);
+    memcpy(g->ins, kins, sizeof kins);
     g->solve = keep[0]; g->coagula = keep[1]; g->ascendit = keep[2]; g->renovat = keep[3]; g->base_mode = keep[4];
     g->rnd = seed ? seed : 0x9E3779B9u;
     for (int i = 0; i < 8; i++) lr_next(g);
@@ -199,11 +203,11 @@ static void lang_talk(lang_t *g, int t, event_t *ev)
 {
     float S = g->solve * 0.01f, G = g->coagula * 0.01f, tw[NS], lw[NS];
     if (t < 0) {
-        for (int i = 0; i < NS; i++) tw[i] = g->sp[i].muted ? 0.0f : 0.15f + (WET[i] ? 0.15f : 0.45f) + (i == g->holder ? 0.9f : 0.0f);
+        for (int i = 0; i < NS; i++) tw[i] = g->sp[i].muted ? 0.0f : (0.15f + (WET[i] ? 0.15f : 0.45f) + (i == g->holder ? 0.9f : 0.0f)) * (float)g->ins[i][2] * 0.02f;
         t = pickw(g, tw);
     }
     if (t < 0 || g->sp[t].muted) return;
-    for (int i = 0; i < NS; i++) lw[i] = (i == t || g->sp[i].muted) ? 0.0f : 0.15f + G * (WET[i] ? 1.0f : 0.3f);
+    for (int i = 0; i < NS; i++) lw[i] = (i == t || g->sp[i].muted) ? 0.0f : (0.15f + G * (WET[i] ? 1.0f : 0.3f)) * (float)g->ins[i][3] * 0.02f;
     int l = pickw(g, lw);
     if (l < 0) return;
     int dp[NSYL], nd = 0;
@@ -221,7 +225,7 @@ static void lang_talk(lang_t *g, int t, event_t *ev)
     repair_all(g, g->mode);
 }
 
-static const int SEASON_SLOTS = 15;                      /* a humour holds the prestige for this many slots in AUTO: one turn of the wheel, four minutes at 4 s */
+static const int SEASON_SLOTS = 19;                      /* a humour holds the prestige for this many slots in AUTO: one turn of the wheel, four minutes at 4 s */
 
 /* once a slot: the prestige, the mood, a conversation, a coined word, and, at the end of a word, a step of the mode */
 static void lang_slot(lang_t *g, float slot_s, event_t *ev)
@@ -232,13 +236,13 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
     if (g->renovat == 0) g->holder = (uint8_t)((g->slot / (uint32_t)SEASON_SLOTS) % NS);
     else g->holder = (uint8_t)(g->renovat - 1);
     for (int i = 0; i < NS; i++) {                       /* the humour that holds the prestige thickens; the others thin */
-        float tau = i == g->holder ? 28.0f : 18.6f, k = slot_s / tau;
+        float tau = i == g->holder ? 220.0f : 150.0f, k = slot_s / tau;
         if (k > 1.0f) k = 1.0f;
         g->mood[i] += ((i == g->holder ? 1.0f : 0.0f) - g->mood[i]) * k;
     }
     float S = g->solve * 0.01f;
     int p = (pos + 1) % NSYL;                            /* the slot about to sound */
-    if (lr_f(g) > 0.25f + 0.75f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
+    if (lr_f(g) > 0.8f - 0.6f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
     else lang_talk(g, -1, ev);
     {   int h = lr_n(g, NS);                              /* a voice coins a syllable of its own */
         if (!g->sp[h].muted && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f)) {

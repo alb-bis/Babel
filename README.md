@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.2.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.2.1.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -21,7 +21,7 @@ Each voice is a speaker with a **word** of three syllables. A consonant shapes t
 colour, and the syllable carries a degree of a shared mode (D). Each voice is born with a dialect of its own, and a
 **different set of words at every start** (the seed comes from chip counters, the pot and a count of starts).
 
-Every few seconds one voice is the teacher and another listens. The listener may **learn** a syllable, **keep** its own,
+A step lasts about 16 s (8 to 32 s with SELECT); every two or three steps one voice is the teacher and another listens. The listener may **learn** a syllable, **keep** its own,
 or **mishear** it; now and then a voice **coins** a new one. All of it passes through a consonance filter: voices never
 sit on a minor second or a tritone with each other, so the result stays harmonious while it changes.
 
@@ -38,7 +38,8 @@ time, so the harmony is always close to what came before.
 | K2 COAGULA | How often the voices influence each other |
 | K3 ASCENDIT | The sound closes or opens (global filter cutoff) |
 | K4 RENOVAT | Who holds the prestige: AUTO (the seasons), or PIANO, DRONE, SUB, PAD |
-| SELECT | Speed (length of a step) |
+| SELECT | Speed (length of a step, 8 to 32 s) |
+| SEL | The instruments page (below) |
 | ALGORITHM | Home mode (Lydian to Phrygian) |
 | FX | The FX page (below) |
 | EDIT | The room (below) |
@@ -59,9 +60,14 @@ K1-K4 set RUNAWAY, RISE, ORBIT and SWELL for that voice. The page also shows the
 The **EDIT** page is the room, a plate reverb: for each voice SEND, TONE, PRE (pre-delay) and PAN, and for the room itself SIZE, DAMP,
 WIDTH and RETURN (SELECT chooses the voice or ROOM). The melancholic and phlegmatic moods lengthen the room.
 
+The **SEL** page shows one instrument at a time (SELECT picks it): LEVEL, TONE (a low-pass for that voice), TALK (how readily it speaks up)
+and EAR (how readily it listens and learns).
+
+The prestige changes in AUTO about every five minutes, and a humour takes three to four minutes to take over.
+
 ## The drone
 
-It changes slowly: a note is held for two steps, and the next one enters beside it while the old one fades out. There is no glide, so it
+It changes slowly: a note is held for four steps (about a minute), and the next one enters beside it while the old one fades out. There is no glide, so it
 never slides through pitches that would clash with the other voices.
 
 ## Build
