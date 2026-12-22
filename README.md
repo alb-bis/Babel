@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.3.4.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.3.5.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -37,7 +37,8 @@ time, so the harmony is always close to what came before.
 | K1 LABITUR | How much words melt: mishearing, coinage and longer glides |
 | K2 LOQUERE | How often the voices influence each other |
 | K3 APERI | The sound closes or opens (global filter cutoff) |
-| K4 REGE | Who holds the prestige: AUTO (the seasons), or PIANO, DRONE, SUB, PAD |
+| K4 REGE | Who holds the prestige: AUTO (the seasons), or PIANO, DRONE, SUB, PAD (the bar shows AUTO first, then the four humours) |
+| PRESET | On HOME: jumps at once to the next or previous humour, skipping the one before; its name shows at the top for two seconds, and the piano plays one of that humour's five figures |
 | SELECT | Speed (length of a step, 4 to 16 s) |
 | SEL | The instruments page (below) |
 | GLO | Diagnostics: CPU load with a history, peak, xruns, draw time, switches to turn each block off, including the drone's saws, sines and noise (SELECT picks it, K1 toggles), the number of drone layers sounding, step length, mode, how different the words are, the four humours |

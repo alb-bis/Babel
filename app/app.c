@@ -25,7 +25,7 @@ static struct {
     uint8_t page, fx_to, ed, ins, glo_cur, dirty;
 } ui;
 
-static uint32_t k4_ms; static uint8_t k4_h = 0xFF;      /* the humour that K4 just chose: its tile lights up */
+static uint32_t k4_ms, pre_ms; static uint8_t k4_h = 0xFF, pre_h = 0xFF;      /* the humour that K4 just chose: its tile lights up */
 
 void app_say(const char *a, const char *b)
 {
@@ -211,7 +211,14 @@ static void input(void)
         lang.base_mode = (uint8_t)clamp((int32_t)lang.base_mode + (e > 0 ? 1 : -1), 0, NMODE - 1);
         app_say("HOME MODE", MNAME[lang.base_mode]);
     }
-    plat_enc(EN_PRESET);
+    if ((e = plat_enc(EN_PRESET)) && ui.page == PG_HOME) {          /* PRESET: another humour takes over at once, skipping the one before */
+        int cur = lang.holder, h = (cur + NS + (e > 0 ? 1 : NS - 1)) % NS;
+        if (lang.renovat) lang.renovat = (uint8_t)(h + 1);
+        else lang.slot += 171u * (uint32_t)((h - cur + NS) % NS);   /* the seasons go on from there (171 = 9 slots x 19: the word's place in the slot cycle stays) */
+        lang.holder = (uint8_t)h;
+        for (int q = 0; q < NS; q++) lang.mood[q] = q == h ? 1.0f : 0.0f;
+        k4_h = (uint8_t)h; k4_ms = plat_ms(); pre_h = (uint8_t)h; pre_ms = k4_ms;
+    }
 }
 
 /* ----------------------------------------------------------------- screen --- */
@@ -225,10 +232,10 @@ static void input(void)
 static const uint16_t SCOL[NS] = {RGB(229, 154, 171), RGB(214, 210, 154), RGB(108, 192, 184), RGB(201, 184, 232)};
 
 #define CX 120
-#define CY 97
+#define CY 110
 #define R_OUT 77
 #define R_IN 72
-#define CELL 36                                  /* half a diagonal of one of the four rhombi */
+#define CELL 40                                  /* half a diagonal of one of the four rhombi */
 
 static int band_o;
 static void txt(int x, int y, const felucca_font_t *f, const char *s, uint16_t c) { cv_text(x, y + band_o, f, s, c); }
@@ -458,33 +465,25 @@ static void paint_home(void)
         int x = swx[glow_from][k] + (int)((float)(swx[glow_to][k] - swx[glow_from][k]) * e), y = swy[glow_from] + (int)((float)(swy[glow_to] - swy[glow_from]) * e);
         txt(x, y, &FONT_XS, sy2, mixc(SCOL[glow_from], INK, (int)(e * 256.0f)));
     }
-    uint16_t nc[NS];
-    for (int i = 0; i < NS; i++) nc[i] = lang.sp[i].muted ? DIM : mixc(mixc(GROUND, SOFT, 170), mixc(INK, SCOL[i], 90), (int)(lang.mood[i] * 256.0f));
-    for (int i = 0; i < NS; i++) {                        /* upright letters, drawn straight so that they stay sharp */
-        const char *h = HNAME[i];
-        if (i == S_PIANO || i == S_SUB) {
-            int y = i == S_PIANO ? CY - 2 * CELL - 15 : CY + 2 * CELL + 3;
-            spaced_c(CX, y + 0, h, nc[i], i == S_PIANO ? 1 : 2);
-        } else {
-            int n = 0, pitch = 11;
-            while (h[n]) n++;
-            int y = CY - n * pitch / 2, x0 = i == S_DRONE ? 12 : 228;
-            for (int k = 0; k < n; k++) { char t[2] = {h[k], 0}; txt(x0 - tw(t) / 2, y + k * pitch, &FONT_XS, t, nc[i]); }
-        }
+    if (pre_h < NS && now - pre_ms < 2000u) {                            /* the humour that PRESET just chose, named for a moment */
+        uint32_t ag = now - pre_ms;
+        int al = ag < 1400u ? 256 : (int)(256u - (ag - 1400u) * 256u / 600u);
+        spaced_c(120, 3, HNAME[pre_h], mixc(GROUND, mixc(INK, SCOL[pre_h], 110), al), 1);
     }
 
     static const char *const KN[4] = {"LABITUR", "LOQUERE", "APERI", "REGE"};
-    static const char *const KD[4] = {"WORDS DRIFT", "VOICES TALK", "VOWELS OPEN", "WHO LEADS"};
     const uint8_t kv[3] = {lang.solve, lang.coagula, lang.ascendit};
     for (int k = 0; k < 4; k++) {
         static const int BX[4] = {8, 64, 120, 178};
         int x = BX[k];
-        spaced(x, 197, KN[k], SOFT, 0);
-        box(x, 211, 46, 3, BAR);
-        if (k < 3) box(x, 211, kv[k] * 46 / 100, 3, INK);
-        else for (int j = 0; j < NS; j++) box(x + j * 12, 211, 11, 3, j == lang.holder ? SCOL[j] : mixc(GROUND, SCOL[j], 60));
+        spaced(x, 205, KN[k], SOFT, 0);
+        box(x, 219, 46, 3, BAR);
+        if (k < 3) box(x, 219, kv[k] * 46 / 100, 3, INK);
+        else {                                             /* AUTO first, then the four humours: a fixed one is lit alone; in AUTO the white block is lit and the humour that leads now glows faintly */
+            box(x, 219, 8, 3, lang.renovat ? mixc(GROUND, INK, 50) : INK);
+            for (int j = 0; j < NS; j++) box(x + 9 + j * 9, 219, 8, 3, lang.renovat ? (j == lang.renovat - 1 ? SCOL[j] : mixc(GROUND, SCOL[j], 60)) : (j == lang.holder ? mixc(GROUND, SCOL[j], 150) : mixc(GROUND, SCOL[j], 60)));
+        }
     }
-    for (int k = 0; k < 4; k++) { static const int BX2[4] = {8, 64, 120, 178}; small_c(BX2[k] + 23, 222, k == 3 ? (lang.renovat ? "ONE LEADS" : "MOODS SHIFT") : KD[k], SOFT, 0.54f); }
     if (ui.msg_until > now) { t[0] = 0; cat(t, ui.msg); } else event_text(t);
     spaced_c(120, 229, t, SOFT, 0);
 }
@@ -662,7 +661,7 @@ void app_frame(void)
     input();
     if (event.kind >= EV_LEARN && event.kind <= EV_SAME && event.at != glow_at) { glow_at = event.at; glow_ms = plat_ms(); glow_from = event.from; glow_to = event.to; glow_pos = event.pos; glow_c = event.c; glow_v = event.v; }
     {   /* the screen is slow ambient: 10 pictures a second, 25 while a syllable is crossing or something was just said */
-        uint32_t now = plat_ms(), gap = (glow_at != 0xFFFFFFFFu && now - glow_ms < 1100u) || ui.msg_until > now ? 40u : 100u;
+        uint32_t now = plat_ms(), gap = (glow_at != 0xFFFFFFFFu && now - glow_ms < 1100u) || ui.msg_until > now || now - pre_ms < 2000u ? 40u : 100u;
         if (ui.page == PG_GLO) glo_sample(now);
         if (now - last_draw >= gap) {
             last_draw = now;
