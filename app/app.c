@@ -208,10 +208,10 @@ static void input(void)
 static const uint16_t SCOL[NS] = {RGB(229, 154, 171), RGB(214, 210, 154), RGB(108, 192, 184), RGB(201, 184, 232)};
 
 #define CX 120
-#define CY 100
-#define R_OUT 84
-#define R_IN 71
-#define CELL 35                                  /* half a diagonal of one of the four rhombi */
+#define CY 97
+#define R_OUT 77
+#define R_IN 72
+#define CELL 36                                  /* half a diagonal of one of the four rhombi */
 
 static int band_o;
 static void txt(int x, int y, const felucca_font_t *f, const char *s, uint16_t c) { cv_text(x, y + band_o, f, s, c); }
@@ -313,38 +313,54 @@ static void sector(int s, float mood, uint16_t c)
 /* a letter turned to lie along the ring: its alpha is drawn once upright in a corner, then read back turned. `cw`: the text runs clockwise, its
  * tops out; otherwise counter-clockwise, its tops in. */
 #define SC_X 224
-static void turned_letter(char ch, float ang, int cw, float rad, uint16_t c)
+static void glyph_at(char ch, float px, float py, float rx, float ry, float ux, float uy, float sc, uint16_t c)
 {
     uint8_t al[16][16];
+    uint16_t sv[16][16];
     char t[2] = {ch, 0};
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) sv[y][x] = cv_px[(uint32_t)y * cv_w + (uint32_t)(SC_X + x)];     /* what the corner holds, put back below */
     cv_rect(SC_X, 0, 16, 16, C_BLACK);
     cv_text(SC_X + 3, 0, &FONT_XS, t, C_WHITE);
-    for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) al[y][x] = (uint8_t)(((swap16(cv_px[(uint32_t)y * cv_w + (uint32_t)(SC_X + x)]) >> 5) & 63u) * 255u / 63u);
-    float ca = fm_cosf(ang), sa = fm_sinf(ang), px = (float)CX + ca * rad, py = (float)CY + sa * rad;
-    float rx = cw ? -sa : sa, ry = cw ? ca : -ca, ux = cw ? ca : -ca, uy = cw ? sa : -sa;       /* the letter's right and up, on the screen */
-    const float gx = 7.0f, gy = 7.0f;                                                            /* the middle of the capital letters in the box */
-    for (int y = (int)py - 9; y <= (int)py + 9; y++)
-        for (int x = (int)px - 9; x <= (int)px + 9; x++) {
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+        al[y][x] = (uint8_t)(((swap16(cv_px[(uint32_t)y * cv_w + (uint32_t)(SC_X + x)]) >> 5) & 63u) * 255u / 63u);
+        cv_px[(uint32_t)y * cv_w + (uint32_t)(SC_X + x)] = sv[y][x];
+    }
+    const float gx = 7.0f, gy = 7.0f, r = 9.0f * sc + 1.0f, is = 1.0f / sc;
+    for (int y = (int)(py - r); y <= (int)(py + r); y++)
+        for (int x = (int)(px - r); x <= (int)(px + r); x++) {
             float dx = (float)x + 0.5f - px, dy = (float)y + 0.5f - py;
-            float u = gx + dx * rx + dy * ry, v = gy - (dx * ux + dy * uy);
+            float u = gx + (dx * rx + dy * ry) * is, v = gy - (dx * ux + dy * uy) * is;
             if (u < 0.0f || v < 0.0f || u >= 15.0f || v >= 15.0f) continue;
             int iu = (int)u, iv = (int)v; float fu = u - (float)iu, fv = v - (float)iv;
             float a = ((float)al[iv][iu] * (1 - fu) + (float)al[iv][iu + 1] * fu) * (1 - fv) + ((float)al[iv + 1][iu] * (1 - fu) + (float)al[iv + 1][iu + 1] * fu) * fv;
             blend(x, y, c, (int)a);
         }
 }
-static void ring_name(const char *s, float mid_deg, int cw, uint16_t c)
+/* text along an arc of radius rad about the middle of the wheel; cw: runs clockwise with its tops out, else counter-clockwise, tops in; sc: scale */
+static void ring_name(const char *s, float mid_deg, int cw, uint16_t c, float rad, float sc)
 {
-    const float rad = (float)(R_IN + R_OUT) * 0.5f;
-    float tot = 0.0f;
-    for (const char *p = s; *p; p++) { char t[2] = {*p, 0}; tot += (float)(tw(t) + 3); }
-    tot -= 3.0f;
+    float tot = 0.0f, gap = 3.0f * sc;
+    for (const char *p = s; *p; p++) { char t[2] = {*p, 0}; tot += (float)tw(t) * sc + gap; }
+    tot -= gap;
     float pos = 0.0f, mid = mid_deg * 0.0174533f;
     for (; *s; s++) {
         char t[2] = {*s, 0};
-        float w = (float)tw(t), step = (pos + w * 0.5f - tot * 0.5f) / rad;
-        turned_letter(*s, mid + (cw ? step : -step), cw, rad, c);
-        pos += w + 3.0f;
+        float w = (float)tw(t) * sc, step = (pos + w * 0.5f - tot * 0.5f) / rad, ang = mid + (cw ? step : -step), ca = fm_cosf(ang), sn = fm_sinf(ang);
+        glyph_at(*s, (float)CX + ca * rad, (float)CY + sn * rad, cw ? -sn : sn, cw ? ca : -ca, cw ? ca : -ca, cw ? sn : -sn, sc, c);
+        pos += w + gap;
+    }
+}
+/* small straight text, centred on cx */
+static void small_c(int cx, int cy, const char *s, uint16_t c, float sc)
+{
+    float tot = 0.0f, gap = 1.0f;
+    for (const char *p = s; *p; p++) { char t[2] = {*p, 0}; tot += (float)tw(t) * sc + gap; }
+    float x = (float)cx - (tot - gap) * 0.5f;
+    for (; *s; s++) {
+        char t[2] = {*s, 0};
+        float w = (float)tw(t) * sc;
+        glyph_at(*s, x + w * 0.5f, (float)cy, 1.0f, 0.0f, 0.0f, -1.0f, sc, c);
+        x += w + gap;
     }
 }
 
@@ -368,18 +384,23 @@ static void event_text(char *t)
     }
 }
 
+
+static void side_name(int x, int y, const char *s, uint16_t c, int al) { int w = spaced_w(s, 1); spaced(al == 0 ? x - w / 2 : al < 0 ? x : x - w, y, s, c, 1); }
+static void small_l(int x, int cy, const char *s, uint16_t c, float sc)
+{
+    float tot = -1.0f;
+    for (const char *p = s; *p; p++) { char t[2] = {*p, 0}; tot += (float)tw(t) * sc + 1.0f; }
+    small_c(x + (int)(tot * 0.5f), cy, s, c, sc);
+}
 static void paint_home(void)
 {
     char t[64];
     uint32_t now = plat_ms();
     spaced(8, 3, "BABEL", INK, 2);
-    spaced(8 + 70, 3, MNAME[lang.mode], SOFT, 1);
+    spaced(234 - spaced_w(MNAME[lang.mode], 1), 3, MNAME[lang.mode], SOFT, 1);
     if (frozen) spaced(160, 3, "FROZEN", RUST, 1);
 
     int h = lang.holder;
-    sector(h, lang.mood[h], mixc(GROUND, SCOL[h], 66));
-    ring(R_OUT, DIM, 255);
-    ring(R_IN, DIM, 255);
 
     static const int CXS[NS] = {0, -CELL, 0, CELL}, CYS[NS] = {-CELL, 0, CELL, 0};
     int share[NS] = {0, 0, 0, 0};
@@ -396,43 +417,45 @@ static void paint_home(void)
         }
         if (a) edge = mixc(edge, col, a);
         rhombus(x, y, CELL - 1, mixc(GROUND, col, 14 + 56 * share[i] / 12 + (vu[i] > 0.4f ? 24 : 0)), edge);
-        spaced_c(x, y - 17, ENAME[i], SOFT, 1);
-        spaced_c(x, y - 7, SNAME[i], col, 1);
+        small_c(x, y + 9, SNAME[i], col, 0.7f);
         int w = 0;
         char sy[NSYL][3];
-        for (int k = 0; k < NSYL; k++) { syllable(&p->s[k], sy[k]); w += tw(sy[k]) + (k < NSYL - 1 ? 7 : 0); }
+        for (int k = 0; k < NSYL; k++) { syllable(&p->s[k], sy[k]); w += tw(sy[k]) + (k < NSYL - 1 ? 5 : 0); }
         int wx = x - w / 2;
         for (int k = 0; k < NSYL; k++) {
             if (seen[i][k][0] != p->s[k].c || seen[i][k][1] != p->s[k].v) { seen[i][k][0] = p->s[k].c; seen[i][k][1] = p->s[k].v; chg_t[i][k] = now; }
             uint32_t age = now - chg_t[i][k];
             uint16_t c = p->muted ? DIM : age < 2500u ? mixc(RUST, INK, (int)(age * 256u / 2500u)) : INK;
-            txt(wx, y + 4, &FONT_XS, sy[k], c);
+            txt(wx, y + -8, &FONT_XS, sy[k], c);
             wx += tw(sy[k]);
-            if (k < NSYL - 1) { box(wx + 3, y + 12, 1, 1, SOFT); wx += 7; }
+            if (k < NSYL - 1) { box(wx + 2, y + 0, 1, 1, SOFT); wx += 5; }
         }
     }
-    spaced_c(CX - 43, CY - 49, "HOT", DIM, 1);
-    spaced_c(CX + 43, CY - 49, "WET", DIM, 1);
-    spaced_c(CX - 43, CY + 41, "DRY", DIM, 1);
-    spaced_c(CX + 43, CY + 41, "COLD", DIM, 1);
-
-    ring_name(HNAME[S_PIANO], -90.0f, 1, lang.sp[S_PIANO].muted ? DIM : mixc(SOFT, SCOL[S_PIANO], 90 + (int)(lang.mood[S_PIANO] * 166.0f)));
-    ring_name(HNAME[S_DRONE], 180.0f, 1, lang.sp[S_DRONE].muted ? DIM : mixc(SOFT, SCOL[S_DRONE], 90 + (int)(lang.mood[S_DRONE] * 166.0f)));
-    ring_name(HNAME[S_SUB], 90.0f, 0, lang.sp[S_SUB].muted ? DIM : mixc(SOFT, SCOL[S_SUB], 90 + (int)(lang.mood[S_SUB] * 166.0f)));
-    ring_name(HNAME[S_PAD], 0.0f, 1, lang.sp[S_PAD].muted ? DIM : mixc(SOFT, SCOL[S_PAD], 90 + (int)(lang.mood[S_PAD] * 166.0f)));
+    static const char *const SEA[NS] = {"SPRING", "SUMMER", "AUTUMN", "WINTER"};
+    uint16_t nc[NS];
+    for (int i = 0; i < NS; i++) nc[i] = lang.sp[i].muted ? DIM : mixc(SOFT, SCOL[i], 70 + (int)(lang.mood[i] * 186.0f));
+    {
+        const float sc = 1.0f;
+        small_c(CX, CY - 2 * CELL - 10, HNAME[S_PIANO], nc[S_PIANO], sc);
+        small_c(CX, CY + 2 * CELL + 10, HNAME[S_SUB], nc[S_SUB], sc);
+        ring_name(HNAME[S_DRONE], 180.0f, 1, nc[S_DRONE], (float)(CX - 8), sc);
+        ring_name(HNAME[S_PAD], 0.0f, 1, nc[S_PAD], (float)(CX - 8), sc);
+    }
 
     static const char *const KN[4] = {"SOLVE", "COAGULA", "ASCENDIT", "RENOVAT"};
+    static const char *const KD[4] = {"words melt", "voices mix", "open vowels", "who leads"};
     const uint8_t kv[3] = {lang.solve, lang.coagula, lang.ascendit};
     for (int k = 0; k < 4; k++) {
         static const int BX[4] = {8, 64, 120, 178};
         int x = BX[k];
-        spaced(x, 195, KN[k], SOFT, 0);
-        box(x, 210, 46, 3, BAR);
-        if (k < 3) box(x, 210, kv[k] * 46 / 100, 3, INK);
-        else for (int j = 0; j < NS; j++) box(x + j * 12, 210, 11, 3, j == lang.holder ? SCOL[j] : mixc(GROUND, SCOL[j], 60));
+        spaced(x, 197, KN[k], SOFT, 0);
+        box(x, 211, 46, 3, BAR);
+        if (k < 3) box(x, 211, kv[k] * 46 / 100, 3, INK);
+        else for (int j = 0; j < NS; j++) box(x + j * 12, 211, 11, 3, j == lang.holder ? SCOL[j] : mixc(GROUND, SCOL[j], 60));
     }
+    for (int k = 0; k < 4; k++) { static const int BX2[4] = {8, 64, 120, 178}; small_c(BX2[k] + 23, 222, KD[k], SOFT, 0.72f); }
     if (ui.msg_until > now) { t[0] = 0; cat(t, ui.msg); } else event_text(t);
-    spaced_c(120, 224, t, SOFT, 0);
+    spaced_c(120, 229, t, SOFT, 0);
 }
 
 static void cpu_text(void)
@@ -510,7 +533,6 @@ static void draw(void)
         cv_begin(240, 120, GROUND);
         band_o = -120 * b;
         if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else paint_home();
-        if (ui.page == PG_HOME) cv_rect(SC_X, 0, 16, 16, GROUND);    /* the corner where the letters on the ring are first drawn upright */
         cv_blit(0, 120u * (uint32_t)b);
     }
 }
