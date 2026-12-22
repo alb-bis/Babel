@@ -1,0 +1,9 @@
+wait 100
+wav babel.wav
+wait 7000
+shot a.png
+wait 90000
+shot b.png
+wait 95000
+shot c.png
+wavstop

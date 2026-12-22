@@ -1,0 +1,17 @@
+# BABEL: build settings (base/tools/build.py app)
+name = "BABEL"
+id_prefix = "FM-1_77"
+usb_manufacturer = "BABEL"
+usb_product = "BABEL FM-1"
+o2 = []
+ble = false
+companion = false
+tagline = "six instruments that teach each other their words"
+repo = "https://github.com/alb-bis/Babel"
+licence = "GPL-3.0-only"
+author = "alb-bis"
+description = "A groovebox that evolves like a language: six voices imitate, mishear and reshape each other's phrases."
+tags = ["synth", "groovebox", "generative"]
+credits = "Built on fm1-base. Sounds from Submerged, Sunnn and Wirfahrn."
+install = "https://github.com/alb-bis/Babel/releases"
+screenshot = "docs/img/home.png"
