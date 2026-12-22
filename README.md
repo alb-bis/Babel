@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.3.3.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.3.4.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -70,6 +70,8 @@ as soon as K4 is turned; the sound follows slowly.
 Each humour has an element (sanguine air, choleric fire, melancholic earth, phlegmatic water). The voice with the prestige is imitated by the
 others, and it never stops changing its own word (it coins a syllable every couple of minutes), so the piece keeps moving even when
 the prestige is fixed. The humour across the wheel (PIANO and SUB, DRONE and PAD) never gives way to the other, so at least two words always stay apart.
+
+The piano's figure takes the character of the humour that leads: sanguine bounces bright and quick, choleric hammers its root an octave down, melancholic is low and slow, phlegmatic is a soft arpeggio. Each humour has five related figures, and every time it takes the lead again it plays a different one.
 
 ## The drone
 

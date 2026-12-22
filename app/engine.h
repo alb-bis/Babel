@@ -60,8 +60,8 @@ static float senv_next(senv_t *s) { s->e += (1.0f - s->e) * s->k; return s->e; }
 
 /* what the sound as a whole is doing: the glide, the filters' opening, the room, how gritty */
 static float glide_k = 0.0005f, cutm = 1.0f, cutm_t = 1.0f, revm = 1.0f, gritv, lvl_sub = 1.0f, lvl_pad = 1.0f;
-static float slot_len = 4.0f, pn_gap = 1.25f;
-static int pn_count = 3;
+static float slot_len = 4.0f, pn_gap = 1.25f, pn_vel = 1.0f, pn_soft = 0.0f;
+static int pn_count = 3, pn_shift = 0, pn_pat = 0, pn_var = 0, pn_prev = -1, pn_last[NS] = {-1, -1, -1, -1};
 
 static void mood_apply(void)
 {
@@ -74,8 +74,18 @@ static void mood_apply(void)
     glide_k = 1.0f / ((0.04f + 1.8f * S) * SR);
     float base = 16.0f * fm_exp2f(-2.0f * (float)speed * 0.01f);
     slot_len = base * (1.0f - 0.15f * m[S_PIANO] + 0.25f * m[S_PAD]);
-    pn_gap = slot_len * (0.3f - 0.1f * m[S_PIANO] + 0.08f * m[S_SUB]);
-    pn_count = m[S_SUB] > 0.55f ? 1 : m[S_PIANO] > 0.6f ? 3 : 2;
+    {   /* the piano's figure takes the character of the ruling humour: sanguine bright and quick, choleric dark and driven, melancholic low and slow, phlegmatic a soft arpeggio */
+        static const float CNT[NS] = {4.0f, 4.0f, 1.3f, 4.0f}, GAP[NS] = {0.14f, 0.085f, 0.42f, 0.15f}, VL[NS] = {1.15f, 1.2f, 0.75f, 0.6f}, SOFT[NS] = {0.0f, 0.2f, 0.5f, 1.0f}, LOW[NS] = {0.0f, 1.0f, 1.0f, 0.0f};
+        float sw = 0.0f, c = 0.0f, g = 0.0f, v = 0.0f, so = 0.0f, lo = 0.0f;
+        for (int i = 0; i < NS; i++) { float w = m[i] + 0.1f; sw += w; c += w * CNT[i]; g += w * GAP[i]; v += w * VL[i]; so += w * SOFT[i]; lo += w * LOW[i]; }
+        pn_count = fm_clampf(c / sw + 0.5f, 1.0f, 4.0f) >= 4.0f ? 4 : (int)(c / sw + 0.5f); if (pn_count < 1) pn_count = 1;
+        pn_pat = 0; for (int i = 1; i < NS; i++) if (m[i] > m[pn_pat]) pn_pat = i;
+        if (pn_pat != pn_prev) {                           /* a new humour rules: it plays one of its five figures, never the one it used last time */
+            pn_var = pn_last[pn_pat] < 0 ? 0 : (pn_last[pn_pat] + 1 + lr_n(&lang, 4)) % 5;
+            pn_last[pn_pat] = pn_var; pn_prev = pn_pat;
+        }
+        pn_gap = slot_len * g / sw; pn_vel = v / sw; pn_soft = so / sw; pn_shift = lo / sw > 0.5f ? -12 : 0;
+    }
 }
 
 /* ---- SUB */
@@ -304,13 +314,27 @@ static void sound_slot(void)
     }
     /* PIANO: a figure of up to four notes, the gap between them from the mood */
     if (!sp[S_PIANO].muted && (n = lang_notes(&lang, S_PIANO, pos, notes)) > 0) {
-        static const float VEL[4] = {0.9f, 0.6f, 0.45f, 0.5f};
+        /* five related figures per humour: same character, different shape (sanguine bounces, choleric hammers its root, melancholic and phlegmatic climb or fall) */
+        static const float VEL[NS][5][4] = {
+            {{1.0f, 0.5f, 0.8f, 0.45f}, {1.0f, 0.7f, 0.5f, 0.8f}, {0.8f, 1.0f, 0.5f, 0.7f}, {1.0f, 0.45f, 0.9f, 0.6f}, {0.9f, 0.6f, 0.45f, 1.0f}},
+            {{1.0f, 0.6f, 0.95f, 0.55f}, {1.0f, 0.7f, 0.6f, 0.95f}, {1.0f, 0.9f, 0.6f, 0.5f}, {1.0f, 0.6f, 0.9f, 0.8f}, {0.9f, 1.0f, 0.6f, 0.55f}},
+            {{0.9f, 0.6f, 0.45f, 0.5f}, {0.9f, 0.5f, 0.7f, 0.4f}, {0.8f, 0.9f, 0.5f, 0.45f}, {0.9f, 0.45f, 0.6f, 0.5f}, {0.9f, 0.7f, 0.5f, 0.4f}},
+            {{0.9f, 0.6f, 0.45f, 0.5f}, {0.8f, 0.6f, 0.55f, 0.5f}, {0.9f, 0.55f, 0.5f, 0.45f}, {0.8f, 0.7f, 0.5f, 0.6f}, {0.85f, 0.6f, 0.5f, 0.55f}}};
+        static const uint8_t IDX[NS][5][4] = {
+            {{0, 1, 2, 1}, {0, 2, 1, 2}, {1, 0, 2, 1}, {0, 1, 0, 2}, {2, 1, 0, 1}},
+            {{0, 0, 1, 0}, {0, 0, 0, 1}, {0, 1, 0, 0}, {0, 0, 1, 1}, {1, 0, 0, 0}},
+            {{0, 1, 2, 3}, {0, 0, 1, 2}, {1, 0, 2, 1}, {0, 2, 1, 3}, {0, 1, 1, 2}},
+            {{0, 1, 2, 3}, {0, 2, 1, 3}, {3, 2, 1, 0}, {0, 1, 2, 1}, {1, 2, 3, 2}}};
+        static const float SWG[5] = {0.3f, 0.2f, 0.35f, 0.0f, 0.3f};
         for (int q = 0; q < 4; q++) {
             pq[q].pend = 0;
             if (q >= pn_count) continue;
-            pq[q].note = (float)notes[q % n]; if (q >= n) pq[q].note += 12.0f * (float)(q / n);
+            int ix = IDX[pn_pat][pn_var][q];
+            pq[q].note = (float)notes[ix % n]; if (ix >= n) pq[q].note += 12.0f * (float)(ix / n);
             if (pq[q].note > 96.0f) pq[q].note -= 12.0f;
-            pq[q].vel = VEL[q]; pq[q].wait = (int32_t)(1 + (float)q * pn_gap * SR); pq[q].pend = 1;
+            if (pn_shift && pq[q].note - 12.0f >= 36.0f) pq[q].note += (float)pn_shift;
+            pq[q].vel = fm_clampf((VEL[pn_pat][pn_var][q] * (1.0f - pn_soft) + 0.5f * pn_soft) * pn_vel, 0.1f, 1.0f);
+            pq[q].wait = (int32_t)(1 + ((float)q + (pn_pat == S_PIANO && (q & 1) ? SWG[pn_var] : 0.0f)) * pn_gap * SR); pq[q].pend = 1;
         }
         vu[S_PIANO] = 1.0f;
     }
