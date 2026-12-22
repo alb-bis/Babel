@@ -438,7 +438,9 @@ static void paint_home(void)
         if (i == S_PIANO) spaced_c(CX, CY - 2 * CELL - 17, h, nc[i], 2);
         else if (i == S_SUB) spaced_c(CX, CY + 2 * CELL + 3, h, nc[i], 2);
         else {
-            int n = (int)strlen(h), pitch = 11, y = CY - n * pitch / 2;
+            int n = 0, pitch = 11;
+            while (h[n]) n++;
+            int y = CY - n * pitch / 2;
             for (int k = 0; k < n; k++) { char t[2] = {h[k], 0}; txt((i == S_DRONE ? 12 : 228) - tw(t) / 2, y + k * pitch, &FONT_XS, t, nc[i]); }
         }
     }
