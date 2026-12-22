@@ -20,6 +20,7 @@ int main(int c, char **v)
     int solo = c > 8 ? atoi(v[8]) : 15;
     { const char *e = getenv("FXMASK"); if (e) for (int i = 0; i < NT; i++) fx_mask[i] = (uint32_t)strtoul(e, 0, 0);
       e = getenv("FXAM"); if (e) for (int i = 0; i < NT; i++) for (int k = 0; k < NAM; k++) fx_am[i][k] = (uint8_t)atoi(e); }
+    { const char *dg = getenv("DBGOFF"); if (dg) dbg_off = (uint8_t)atoi(dg); }
     reset_req = seed | 1u;
     int n = (int)(secs * SR);
     int16_t *buf = malloc((size_t)n * 4);

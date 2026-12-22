@@ -80,7 +80,7 @@ static void mood_apply(void)
 
 /* ---- SUB */
 static struct { float ph, f, ft, g, gt, bright; senv_t e; } sb;
-static uint8_t dbg_off;                                  /* diagnostic: blocks switched off from the GLO page (bit set = off: 1 piano, 2 drone, 4 sub, 8 pad, 16 fx, 32 reverb) */
+static uint16_t dbg_off;                                  /* diagnostic: blocks switched off from the GLO page (bit set = off: 1 piano, 2 drone, 4 sub, 8 pad, 16 fx, 32 reverb, 64 the drone's side saws, 128 its sines, 256 its breath) */
 
 static float sub_next(void)
 {
@@ -150,8 +150,8 @@ static void piano_next(float *l, float *r)
 /* ---- DRONE: two voices (a note and, if the harmony allows, its fifth), each of three layers */
 #define DN_P 8
 typedef struct {
-    float f, ft, g, gt, cph[3], pw[3], pph[DN_P], pa[DN_P], pd[DN_P], drift[3];
-    svf_t lp[2], rb[3]; float ff;
+    float f, ft, g, gt, cph[3], pw[3], pwv[3], pph[DN_P], pa[DN_P], pd[DN_P], drift[3];
+    svf_t lp[2], rb[3]; float ff, bf[3];
     uint32_t n;
 } dron_t;
 static dron_t dn[4];                                  /* two notes, each in two layers: a new note starts in the idle layer while the old one fades out */
@@ -169,22 +169,28 @@ static float dron_next(int v, float *out_l, float *out_r)
     float det = (0.0032f + 0.0035f * gritv) * (1.0f + 0.4f * d->drift[0]);            /* the side saws' detune, a fraction of the pitch */
     float ch = 0.0f;
     static const float SW[3] = {0.21f, 0.29f, 0.37f}, SIDE[3] = {0.0f, -1.0f, 1.0f};
-    for (int j = 0; j < 3; j++) {
+    int fade = d->gt == 0.0f;                                                           /* a layer on its way out is drawn cheaply: the centre saw alone, no breath */
+    if (!(d->n & 15u)) for (int j = 0; j < 3; j++) { d->pw[j] = wrap1(d->pw[j] + SW[j] * (16.0f / SR)); d->pwv[j] = 0.5f + 0.18f * fm_sin_turns(d->pw[j]); }   /* the pulse width sways slowly: updated every 16 samples */
+    for (int j = 0; j < (fade || (dbg_off & 64u) ? 1 : 3); j++) {
         float dj = dt * (1.0f + SIDE[j] * det);
         d->cph[j] += dj; if (d->cph[j] >= 1.0f) d->cph[j] -= 1.0f;
-        d->pw[j] = wrap1(d->pw[j] + SW[j] * (1.0f / SR));
-        float w = 0.5f + 0.18f * fm_sin_turns(d->pw[j]);                               /* the pulse width swaying */
-        float p2 = d->cph[j] + w; if (p2 >= 1.0f) p2 -= 1.0f;
+        float p2 = d->cph[j] + d->pwv[j]; if (p2 >= 1.0f) p2 -= 1.0f;
         ch += saw(d->cph[j], dj) - saw(p2, dj);
     }
+    if (fade) ch *= 2.2f;
+    if (dbg_off & 64u) ch *= 1.0f;
     float ce = fm_clampf(dn_cut * cutm, 0.0f, 1.0f), hc = 1.0f + 39.0f * ce * ce;
-    if (!(d->n++ & 15u)) d->ff = svf_f(fm_clampf(d->f * hc, 60.0f, 9000.0f));
+    if (!(d->n++ & 15u)) { d->ff = svf_f(fm_clampf(d->f * hc, 60.0f, 9000.0f)); d->bf[0] = svf_f(d->f * 2.0f); d->bf[1] = svf_f(d->f * 3.01f); d->bf[2] = svf_f(d->f * 4.98f); }
     ch = svf_lp(&d->lp[0], ch, d->ff, 1.2f) * 0.20f;
-    float pa = 0.0f;                                                                    /* partials: sines, each level drifting by itself */
-    for (int k = 0; k < DN_P; k++) {
-        d->pph[k] = wrap1(d->pph[k] + d->f * (float)(k + 1) * (1.0f / SR));
-        if (d->f * (float)(k + 1) > 9000.0f) break;
-        pa += fm_sin_turns(d->pph[k]) * d->pa[k] * (1.0f + 0.6f * d->pd[k]);
+    float pa = 0.0f;                                                                    /* partials: the harmonics of one phase (one sine, one cosine and a recurrence), each level drifting by itself */
+    d->pph[0] = wrap1(d->pph[0] + d->f * (1.0f / SR));
+    {   float s0 = 0.0f, s1 = fm_sin_turns(d->pph[0]), c2 = 2.0f * fm_sin_turns(d->pph[0] + 0.25f);
+        int kmax = (int)(9000.0f / d->f); if (kmax > DN_P) kmax = DN_P;
+        if (dbg_off & 128u) kmax = 0;
+        for (int k = 0; k < kmax; k++) {
+            pa += s1 * d->pa[k] * (1.0f + 0.6f * d->pd[k]);
+            float s2 = c2 * s1 - s0; s0 = s1; s1 = s2;
+        }
     }
     if (!(d->n & 4095u)) {
         for (int k = 0; k < DN_P; k++) {
@@ -193,10 +199,13 @@ static float dron_next(int v, float *out_l, float *out_r)
         }
         d->drift[0] = fm_clampf(d->drift[0] * 0.8f + 0.5f * noise(), -1.0f, 1.0f);
     }
-    float nz = noise() * 0.3f;                                                          /* breath: noise through three resonances */
-    float br = svf_bp(&d->rb[0], nz, svf_f(d->f * 2.0f), 0.05f) + 0.8f * svf_bp(&d->rb[1], nz, svf_f(d->f * 3.01f), 0.05f)
-             + 0.5f * svf_bp(&d->rb[2], nz, svf_f(d->f * 4.98f), 0.05f);
+    float br = 0.0f;
+    if (!fade && !(dbg_off & 256u)) {                                                   /* breath: noise through three resonances */
+    float nz = noise() * 0.3f;
+    br = svf_bp(&d->rb[0], nz, d->bf[0], 0.05f) + 0.8f * svf_bp(&d->rb[1], nz, d->bf[1], 0.05f)
+             + 0.5f * svf_bp(&d->rb[2], nz, d->bf[2], 0.05f);
     br *= (0.55f + 0.7f * gritv) * 0.22f;
+    }
     float x = (ch + pa + br) * d->g;
     float pan = (v >> 1) ? 0.72f : 0.28f;
     *out_l += x * fm_sqrtf(1.0f - pan); *out_r += x * fm_sqrtf(pan);
@@ -207,6 +216,7 @@ static float dron_next(int v, float *out_l, float *out_r)
 static float s16(void) { return slot_len * SR * 0.125f; }
 #include "fx.h"
 #include "echo.h"
+static int drone_layers(void) { int n = 0; for (int v = 0; v < 4; v++) n += dn[v].g > 1e-5f || dn[v].gt > 0.0f; return n; }
 static void fx_clear(void)
 {
     memset(ch_a, 0, sizeof ch_a); memset(ch_b, 0, sizeof ch_b); memset(fl_a, 0, sizeof fl_a); memset(fl_b, 0, sizeof fl_b);

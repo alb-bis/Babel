@@ -182,7 +182,7 @@ static void input(void)
     int e;
     for (int i = 0; i < 4; i++) {
         if (!(e = plat_enc(EN_K1 + i))) continue;
-        if (ui.page == PG_GLO) { if (i == 0) { dbg_off ^= (uint8_t)(1u << ui.glo_cur); glo_peak = 0; glo_dmax = 0; } }
+        if (ui.page == PG_GLO) { if (i == 0) { dbg_off ^= (uint16_t)(1u << ui.glo_cur); glo_peak = 0; glo_dmax = 0; } }
         else if (ui.page == PG_FX) {
             for (int t = 0; t < NT; t++) if (ui.fx_to == t || ui.fx_to == FX_ALL) fx_am[t][i] = (uint8_t)clamp((int32_t)fx_am[t][i] + 2 * e, 0, 100);
         } else if (ui.page == PG_EDIT) rvp[ui.ed][i] = (uint8_t)clamp((int32_t)rvp[ui.ed][i] + 2 * e, 0, 100);
@@ -198,7 +198,7 @@ static void input(void)
     }
     if ((e = plat_enc(EN_SELECT))) {
         if (ui.page == PG_FX) { ui.fx_to = (uint8_t)((ui.fx_to + NT + 1 + (e > 0 ? 1 : -1)) % (NT + 1)); fx_send(); }
-        else if (ui.page == PG_GLO) ui.glo_cur = (uint8_t)((ui.glo_cur + 6 + (e > 0 ? 1 : 5)) % 6);
+        else if (ui.page == PG_GLO) ui.glo_cur = (uint8_t)((ui.glo_cur + 9 + (e > 0 ? 1 : 8)) % 9);
         else if (ui.page == PG_INS) ui.ins = (uint8_t)((ui.ins + NS + (e > 0 ? 1 : -1)) % NS);
         else if (ui.page == PG_EDIT) ui.ed = (uint8_t)((ui.ed + NS + 1 + (e > 0 ? 1 : -1)) % (NS + 1));
         else speed = (uint8_t)clamp((int32_t)speed + e * 2, 0, 100);
@@ -598,7 +598,7 @@ static int words_apart(void)                              /* 0..100: how differe
 
 static void paint_glo(void)
 {
-    static const char *const BN[6] = {"PIANO", "DRONE", "SUB", "PAD", "FX", "REVERB"};
+    static const char *const BN[9] = {"PIANO", "DRONE", "SUB", "PAD", "FX", "REVERB", "SAWS", "SINES", "NOISE"};
     char t[20]; uint32_t c = plat_cpu_pct();
     txt(8, 2, &FONT_B, "GLO", INK);
     spaced(60, 6, "LOAD", SOFT, 1);
@@ -612,10 +612,10 @@ static void paint_glo(void)
         box(76 + i * 2, 62 - h, 2, h + 1, glo_hist[k] > 85 ? RUST : SCOL[S_SUB]);
     }
     box(76, 25, 160, 1, DIM);                               /* 100% */
-    for (int i = 0; i < 6; i++) {                           /* the blocks that can be switched off */
-        int x = 8 + (i / 3) * 118, y = 74 + (i % 3) * 12, off = dbg_off >> i & 1;
-        spaced(x + 6, y, BN[i], i == ui.glo_cur ? INK : SOFT, 1);
-        spaced(x + 70, y, off ? "OFF" : "ON", off ? RUST : SPALE, 1);
+    for (int i = 0; i < 9; i++) {                           /* the blocks that can be switched off: the voices, the effects, and the drone's parts */
+        int x = 6 + (i / 3) * 80, y = 74 + (i % 3) * 12, off = dbg_off >> i & 1;
+        spaced(x + 6, y, BN[i], i == ui.glo_cur ? INK : (i > 5 ? DIM : SOFT), 1);
+        spaced(x + 12 + spaced_w(BN[i], 1), y, off ? "OFF" : "ON", off ? RUST : SPALE, 1);
         if (i == ui.glo_cur) box(x, y + 4, 3, 3, INK);
     }
     box(8, 112, 224, 1, BAR);
@@ -626,7 +626,8 @@ static void paint_glo(void)
     box(8, 152, 224, 1, BAR);
     spaced(8, 158, "STEP", SOFT, 1); num(t, (uint32_t)(slot_len * 10.0f + 0.5f) / 10u); cat(t, "."); { char u[4]; num(u, (uint32_t)(slot_len * 10.0f + 0.5f) % 10u); cat(t, u); } cat(t, " S"); txt(8, 168, &FONT_XS, t, INK);
     spaced(66, 158, "MODE", SOFT, 1); txt(66, 168, &FONT_XS, MNAME[lang.mode], INK);
-    spaced(150, 158, "WORDS", SOFT, 1); num(t, (uint32_t)words_apart()); cat(t, "%"); txt(150, 168, &FONT_XS, t, INK);
+    spaced(130, 158, "WORDS", SOFT, 1); num(t, (uint32_t)words_apart()); cat(t, "%"); txt(130, 168, &FONT_XS, t, INK);
+    spaced(190, 158, "LAYERS", SOFT, 1); num(t, (uint32_t)drone_layers()); txt(190, 168, &FONT_XS, t, INK);
     spaced(8, 188, "HUMOURS", SOFT, 1);
     for (int i = 0; i < NS; i++) {
         int x = 8 + i * 57, v = (int)(lang.mood[i] * 100.0f + 0.5f);
