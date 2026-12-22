@@ -31,6 +31,7 @@ int main(void)
     for (int m = 0; m + 1 < NMODE; m++) CHECK(mode_diff(m, m + 1) == 2, "modes %s/%s differ by %d", MNAME[m], MNAME[m + 1], mode_diff(m, m + 1));
 
     /* birth: different words from different seeds, dialects kept, no clash */
+    for (int i = 0; i < NS; i++) for (int k = 0; k < 4; k++) g.ins[i][k] = 50;
     uint32_t seen[64]; int nseen = 0, same = 0;
     for (uint32_t seed = 1; seed <= 64; seed++) {
         g.solve = 40; g.coagula = 80; g.ascendit = 70; g.renovat = 0;
