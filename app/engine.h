@@ -149,27 +149,39 @@ static void piano_next(float *l, float *r)
 
 /* ---- DRONE: two voices (a note and, if the harmony allows, its fifth), each of three layers */
 #define DN_P 8
+#define DN_X 6.0f                                       /* seconds a note takes to melt into the next */
 typedef struct {
     float f, ft, g, gt, cph[3], pw[3], pwv[3], pph[DN_P], pa[DN_P], pd[DN_P], drift[3];
-    svf_t lp[2], rb[3]; float ff, bf[3];
+    svf_t lp[2], rb[3]; float ff, bf[3], gm, ga;
     uint32_t n;
 } dron_t;
 static dron_t dn[4];                                  /* two notes, each in two layers: a new note starts in the idle layer while the old one fades out */
+static float dn_rel = 1.0f;                              /* how much faster than usual the notes fade: 4 after STOP */
 static uint8_t dn_L[2];
 static float dn_ft[2];
+static void dn_apply(int v, float f)                   /* the old layer fades out, the idle one fades in with the new note */
+{
+    dn[v * 2 + dn_L[v]].gt = 0.0f;
+    dn_L[v] ^= 1u;
+    dron_t *d = &dn[v * 2 + dn_L[v]];
+    dn_ft[v] = f;
+    if (f > 0.0f) { d->ft = d->f = f; d->g = 0.0f; d->gt = v ? 0.7f : 1.0f; } else d->gt = 0.0f;
+}
 static senv_t dn_e;
 static float dn_bright, dn_cut;
 static float dron_next(int v, float *out_l, float *out_r)
 {
     dron_t *d = &dn[v];
     d->f = d->ft;                                                                     /* no glide: sliding through other pitches would meet the other voices in dissonance */
-    d->g += (d->gt - d->g) * 0.0003f;
-    if (d->g < 1e-5f && d->gt == 0.0f) return 0.0f;
+    if (d->gt > 0.0f) { d->gm = d->gt; d->g += 1.0f / (DN_X * SR); if (d->g > 1.0f) d->g = 1.0f; }   /* the layer's own ramp, 0..1, the same length both ways: */
+    else { d->g -= dn_rel / (DN_X * SR); if (d->g < 0.0f) d->g = 0.0f; }
+    if (d->gt == 0.0f && d->g <= 0.0f) return 0.0f;
+    if (!(d->n & 15u)) d->ga = d->gm * fm_sin_turns(d->g * 0.25f);                      /* a quarter sine in, a quarter cosine out: two notes cross at constant power */
     float dt = d->f * (1.0f / SR);
     float det = (0.0032f + 0.0035f * gritv) * (1.0f + 0.4f * d->drift[0]);            /* the side saws' detune, a fraction of the pitch */
     float ch = 0.0f;
     static const float SW[3] = {0.21f, 0.29f, 0.37f}, SIDE[3] = {0.0f, -1.0f, 1.0f};
-    int fade = d->gt == 0.0f;                                                           /* a layer on its way out is drawn cheaply: the centre saw alone, no breath */
+    int fade = d->gt == 0.0f;                                                           /* a layer on its way out is drawn cheaply: the centre saw and the sines, no breath */
     if (!(d->n & 15u)) for (int j = 0; j < 3; j++) { d->pw[j] = wrap1(d->pw[j] + SW[j] * (16.0f / SR)); d->pwv[j] = 0.5f + 0.18f * fm_sin_turns(d->pw[j]); }   /* the pulse width sways slowly: updated every 16 samples */
     for (int j = 0; j < (fade || (dbg_off & 64u) ? 1 : 3); j++) {
         float dj = dt * (1.0f + SIDE[j] * det);
@@ -177,7 +189,7 @@ static float dron_next(int v, float *out_l, float *out_r)
         float p2 = d->cph[j] + d->pwv[j]; if (p2 >= 1.0f) p2 -= 1.0f;
         ch += saw(d->cph[j], dj) - saw(p2, dj);
     }
-    if (fade) ch *= 2.2f;
+    if (fade) ch *= 2.2f;                                                               /* a layer on its way out keeps one saw, made louder to stand for the three */
     if (dbg_off & 64u) ch *= 1.0f;
     float ce = fm_clampf(dn_cut * cutm, 0.0f, 1.0f), hc = 1.0f + 39.0f * ce * ce;
     if (!(d->n++ & 15u)) { d->ff = svf_f(fm_clampf(d->f * hc, 60.0f, 9000.0f)); d->bf[0] = svf_f(d->f * 2.0f); d->bf[1] = svf_f(d->f * 3.01f); d->bf[2] = svf_f(d->f * 4.98f); }
@@ -206,7 +218,7 @@ static float dron_next(int v, float *out_l, float *out_r)
              + 0.5f * svf_bp(&d->rb[2], nz, d->bf[2], 0.05f);
     br *= (0.55f + 0.7f * gritv) * 0.22f;
     }
-    float x = (ch + pa + br) * d->g;
+    float x = (ch + pa + br) * d->ga;
     float pan = (v >> 1) ? 0.72f : 0.28f;
     *out_l += x * fm_sqrtf(1.0f - pan); *out_r += x * fm_sqrtf(pan);
     return x;
@@ -216,7 +228,7 @@ static float dron_next(int v, float *out_l, float *out_r)
 static float s16(void) { return slot_len * SR * 0.125f; }
 #include "fx.h"
 #include "echo.h"
-static int drone_layers(void) { int n = 0; for (int v = 0; v < 4; v++) n += dn[v].g > 1e-5f || dn[v].gt > 0.0f; return n; }
+static int drone_layers(void) { int n = 0; for (int v = 0; v < 4; v++) n += dn[v].g > 0.0f || dn[v].gt > 0.0f; return n; }
 static void fx_clear(void)
 {
     memset(ch_a, 0, sizeof ch_a); memset(ch_b, 0, sizeof ch_b); memset(fl_a, 0, sizeof fl_a); memset(fl_b, 0, sizeof fl_b);
@@ -232,8 +244,20 @@ static void fx_clear(void)
     rv_lpa = rv_lpb = rv_tka = rv_tkb = 0.0f;
 }
 
+/* STOP: every voice is let go (the piano's notes die by themselves, the drone melts away in a second or two); the room's tails ring out */
+static void engine_release(void)
+{
+    sb.gt = 0.0f;
+    for (int k = 0; k < 4; k++) pd.gt[k] = 0.0f;
+    for (int v = 0; v < 4; v++) dn[v].gt = 0.0f;
+    dn_ft[0] = dn_ft[1] = 0.0f;
+    for (int q = 0; q < 4; q++) pq[q].pend = 0;
+    dn_rel = 4.0f;
+}
+
 static void engine_silence(void)
 {
+    dn_rel = 1.0f;
     sb.gt = 0.0f; sb.g = 0.0f; pd.n = 0;
     for (int k = 0; k < 4; k++) { pd.gt[k] = 0.0f; pd.g[k] = 0.0f; }
     for (int v = 0; v < 4; v++) { dn[v].gt = 0.0f; dn[v].g = 0.0f; } dn_ft[0] = dn_ft[1] = 0.0f;
@@ -269,19 +293,12 @@ static void sound_slot(void)
     if (lang.slot % DH == 0) {
         if (!sp[S_DRONE].muted && (n = lang_notes(&lang, S_DRONE, pos, notes)) > 0) {
             const syl_t *y = &sp[S_DRONE].s[(lang.slot / DH) % NSYL];
-            int changed = 0;
             for (int v = 0; v < 2; v++) {
                 float f = v < n ? midi_hz((float)notes[v]) : 0.0f;
                 if (f == dn_ft[v] && (f > 0.0f) == (dn[v * 2 + dn_L[v]].gt > 0.0f)) continue;
-                changed = 1;
-                dn[v * 2 + dn_L[v]].gt = 0.0f;
-                dn_L[v] ^= 1u;
-                dron_t *d = &dn[v * 2 + dn_L[v]];
-                dn_ft[v] = f;
-                if (f > 0.0f) { d->ft = d->f = f; d->g = 0.0f; d->gt = v ? 0.7f : 1.0f; } else d->gt = 0.0f;
+                dn_apply(v, f);
             }
             dn_bright = (float)y->v * 0.25f;
-            (void)changed;
             vu[S_DRONE] = 1.0f;
         } else { for (int v = 0; v < 4; v++) dn[v].gt = 0.0f; dn_ft[0] = dn_ft[1] = 0.0f; }
     }

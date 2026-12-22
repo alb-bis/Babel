@@ -160,7 +160,7 @@ static void input(void)
     if (down >> B_GLO & 1u) { if (ui.page == PG_GLO) page(PG_HOME); else { page(PG_GLO); glo_peak = 0; glo_dmax = 0; } }
     if (down >> B_PLAY & 1u) {
         playing = !playing;
-        if (playing) { slot_left = 0.0f; started = 0; }
+        if (playing) { slot_left = 0.0f; started = 0; dn_rel = 1.0f; } else engine_release();
         app_say(playing ? "PLAY" : "STOP", "");
     }
     if (down >> B_REC & 1u) { frozen = !frozen; app_say(frozen ? "LANGUAGE FROZEN" : "LANGUAGE ALIVE", ""); }
@@ -187,9 +187,9 @@ static void input(void)
             for (int t = 0; t < NT; t++) if (ui.fx_to == t || ui.fx_to == FX_ALL) fx_am[t][i] = (uint8_t)clamp((int32_t)fx_am[t][i] + 2 * e, 0, 100);
         } else if (ui.page == PG_EDIT) rvp[ui.ed][i] = (uint8_t)clamp((int32_t)rvp[ui.ed][i] + 2 * e, 0, 100);
         else if (ui.page == PG_INS) lang.ins[ui.ins][i] = (uint8_t)clamp((int32_t)lang.ins[ui.ins][i] + 2 * e, 0, 100);
-        else if (i == 0) knob(&lang.solve, e);
-        else if (i == 1) knob(&lang.coagula, e);
-        else if (i == 2) knob(&lang.ascendit, e);
+        else if (i == 0) { knob(&lang.solve, e); app_say("WORDS DRIFT AND CHANGE", ""); }
+        else if (i == 1) { knob(&lang.coagula, e); app_say("VOICES TALK AND INFLUENCE EACH OTHER", ""); }
+        else if (i == 2) { knob(&lang.ascendit, e); app_say("VOWELS OPEN UP", ""); }
         else {
             lang.renovat = (uint8_t)clamp((int32_t)lang.renovat + (e > 0 ? 1 : -1), 0, 4);
             lang.holder = lang.renovat ? (uint8_t)(lang.renovat - 1) : (uint8_t)((lang.slot / (uint32_t)SEASON_SLOTS) % NS);   /* the bar answers at once; the mood follows slowly */
@@ -468,8 +468,8 @@ static void paint_home(void)
         }
     }
 
-    static const char *const KN[4] = {"SOLVE", "COAGULA", "ASCENDIT", "RENOVAT"};
-    static const char *const KD[4] = {"words melt", "voices mix", "open vowels", "who leads"};
+    static const char *const KN[4] = {"LABITUR", "LOQUERE", "APERI", "REGE"};
+    static const char *const KD[4] = {"WORDS DRIFT", "VOICES TALK", "VOWELS OPEN", "WHO LEADS"};
     const uint8_t kv[3] = {lang.solve, lang.coagula, lang.ascendit};
     for (int k = 0; k < 4; k++) {
         static const int BX[4] = {8, 64, 120, 178};
@@ -479,7 +479,7 @@ static void paint_home(void)
         if (k < 3) box(x, 211, kv[k] * 46 / 100, 3, INK);
         else for (int j = 0; j < NS; j++) box(x + j * 12, 211, 11, 3, j == lang.holder ? SCOL[j] : mixc(GROUND, SCOL[j], 60));
     }
-    for (int k = 0; k < 4; k++) { static const int BX2[4] = {8, 64, 120, 178}; small_c(BX2[k] + 23, 222, k == 3 ? (lang.renovat ? "one leads" : "moods shift") : KD[k], SOFT, 0.72f); }
+    for (int k = 0; k < 4; k++) { static const int BX2[4] = {8, 64, 120, 178}; small_c(BX2[k] + 23, 222, k == 3 ? (lang.renovat ? "ONE LEADS" : "MOODS SHIFT") : KD[k], SOFT, 0.54f); }
     if (ui.msg_until > now) { t[0] = 0; cat(t, ui.msg); } else event_text(t);
     spaced_c(120, 229, t, SOFT, 0);
 }
