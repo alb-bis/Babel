@@ -72,10 +72,10 @@ static void mood_apply(void)
     gritv = m[S_DRONE];
     lvl_sub = 1.0f + 0.4f * m[S_SUB]; lvl_pad = 1.0f + 0.4f * m[S_PAD];
     glide_k = 1.0f / ((0.04f + 1.8f * S) * SR);
-    float base = 32.0f * fm_exp2f(-2.0f * (float)speed * 0.01f);
+    float base = 16.0f * fm_exp2f(-2.0f * (float)speed * 0.01f);
     slot_len = base * (1.0f - 0.15f * m[S_PIANO] + 0.25f * m[S_PAD]);
-    pn_gap = slot_len * (0.28f - 0.1f * m[S_PIANO] + 0.08f * m[S_SUB]);
-    pn_count = m[S_PIANO] > 0.5f ? 2 : 1;
+    pn_gap = slot_len * (0.3f - 0.1f * m[S_PIANO] + 0.08f * m[S_SUB]);
+    pn_count = m[S_SUB] > 0.55f ? 1 : m[S_PIANO] > 0.6f ? 3 : 2;
 }
 
 /* ---- SUB */

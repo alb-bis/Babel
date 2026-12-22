@@ -419,7 +419,6 @@ static void paint_home(void)
             uint16_t c = p->muted ? DIM : age < 2500u ? mixc(RUST, INK, (int)(age * 256u / 2500u)) : INK;
             txt(wx, y + -8, &FONT_XS, sy[k], c);
             swx[i][k] = wx; swy[i] = y - 8;
-            if (!p->muted) box(wx, y + 3, tw(sy[k]), 1, mixc(GROUND, SCOL[p->s[k].org], 200));
             wx += tw(sy[k]);
             if (k < NSYL - 1) { box(wx + 2, y + 0, 1, 1, SOFT); wx += 5; }
         }

@@ -75,8 +75,8 @@ static int clash_pc(int a, int b) { int d = (a - b + 12) % 12; if (d > 6) d = 12
 
 /* The DRONE changes slowly: it holds the syllable it took on an even slot through the next one. So a "slot" for harmony is one of six
  * (the three syllables times the two beats of a hold), and the drone's syllable in it is the one of the slot its hold began on. */
-#define DH 4                                            /* the drone holds a syllable for this many slots */
-#define NVS 12                                          /* lcm(DH, NSYL) */
+#define DH 3                                            /* the drone holds a syllable for this many slots */
+#define NVS 9                                           /* lcm(DH, NSYL) */
 static syl_t *syl_at(lang_t *g, int who, int vs) { return &g->sp[who].s[who == S_DRONE ? ((vs / DH) % NSYL) : (vs % NSYL)]; }
 static const syl_t *csyl_at(const lang_t *g, int who, int vs) { return &g->sp[who].s[who == S_DRONE ? ((vs / DH) % NSYL) : (vs % NSYL)]; }
 
@@ -236,13 +236,13 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
     if (g->renovat == 0) g->holder = (uint8_t)((g->slot / (uint32_t)SEASON_SLOTS) % NS);
     else g->holder = (uint8_t)(g->renovat - 1);
     for (int i = 0; i < NS; i++) {                       /* the humour that holds the prestige thickens; the others thin */
-        float tau = i == g->holder ? 220.0f : 150.0f, k = slot_s / tau;
+        float tau = i == g->holder ? 80.0f : 55.0f, k = slot_s / tau;
         if (k > 1.0f) k = 1.0f;
         g->mood[i] += ((i == g->holder ? 1.0f : 0.0f) - g->mood[i]) * k;
     }
     float S = g->solve * 0.01f;
     int p = (pos + 1) % NSYL;                            /* the slot about to sound */
-    if (lr_f(g) > 0.8f - 0.6f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
+    if (lr_f(g) > 0.5f - 0.4f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
     else lang_talk(g, -1, ev);
     {   int h = lr_n(g, NS);                              /* a voice coins a syllable of its own */
         if (!g->sp[h].muted && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f)) {
