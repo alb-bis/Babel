@@ -4,7 +4,9 @@
  * After the agent-based "Language Evolution Simulation" of fatiherikli, as forked by benjl; rewritten, not copied. */
 #pragma once
 #include <stdint.h>
-#include <string.h>
+#if __has_include(<string.h>)
+#include <string.h>              /* on the device the platform's libc.c, included before the app, stands in */
+#endif
 
 enum { S_KICK, S_SNARE, S_HATS, S_BASS, S_PAD, S_LEAD, NS };
 enum { C_M, C_N, C_L, C_T, C_K, C_S, NCONS };          /* from the softest attack to the noisiest */
@@ -119,9 +121,16 @@ static int similarity(const word_t *a, const word_t *b)      /* 0..100: same ste
 
 static int capacity(const lang_t *g) { return 2 + g->memory * (MAXW - 2) / 100; }
 
+static int word_same(const word_t *a, const word_t *b)
+{
+    const uint8_t *x = (const uint8_t *)a, *y = (const uint8_t *)b;
+    for (uint32_t i = 0; i < sizeof *a; i++) if (x[i] != y[i]) return 0;
+    return 1;
+}
+
 static int find_word(const speaker_t *p, const word_t *w)
 {
-    for (int i = 0; i < p->n; i++) if (!memcmp(&p->w[i], w, sizeof *w)) return i;
+    for (int i = 0; i < p->n; i++) if (word_same(&p->w[i], w)) return i;
     return -1;
 }
 
