@@ -1,36 +1,34 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* BABEL's engine, 22050 Hz (the sampled hats at 44100): six voices saying their words.
- * The kick, the bass and the hats are Submerged's; the snare and the pad (its organ, SAILING) are Sunnn's 0.5;
- * the lead is the Odyssey voice of Wirfahrn (Nachtfahrt), reduced. A syllable's vowel sets the colour of a hit and its
- * consonant the attack. */
+/* BABEL's engine, 22050 Hz: four voices saying their words, one syllable a slot.
+ *   SUB    (earth)  a sine with a little growl, one note, gliding;
+ *   PAD    (water)  detuned saws in a triad (and its seventh, if nobody objects) through a low-pass;
+ *   PIANO  (air)    the C6 of a grand piano, struck in a short figure;
+ *   DRONE  (fire)   after frasil's drone (Styves Goupil, MPL-2.0; this is a new, smaller one, written here, not copied): three saws with a
+ *                   swaying pulse width, eight partials whose levels drift, and a breath of noise through three resonances.
+ * A syllable's consonant sets how a note is struck (soft: it swells, hard: it speaks again), its vowel the colour (the filters),
+ * its degree the pitch, in the mode of the moment. SOLVE lengthens the glides, ASCENDIT opens or closes every filter, and the
+ * humour that holds the prestige slowly bends the whole sound (mood). */
 #include "fastmath.h"
 #include "lang.h"
-#include "hat_smp.h"
-#include "snare_smp.h"
+#include "pn_smp.h"
 
 #define SR 22050.0f
 
-static lang_t lang = {.mutate = 40, .contact = 80, .memory = 50, .prestige = 50};
+static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN};
 static event_t event;
 static volatile uint8_t playing = 1, frozen;
-static volatile uint8_t bpm = 100;
-static volatile uint32_t now_step;                     /* sixteenths since PLAY */
-static volatile int8_t teach_req = -1;                 /* a key: that speaker says its word to someone now */
+static volatile uint8_t speed = 50;                    /* SELECT: the length of a slot, 8 s (0) .. 4 s (50) .. 2 s (100) */
+static volatile int8_t talk_req = -1;                  /* a key: that voice says a syllable to someone now */
 static volatile uint32_t reset_req;                    /* non-zero: a new world from this seed */
 static volatile float vu[NS];
+static volatile uint32_t slot_no;                      /* slots since PLAY, for the screen */
 
-static const float LEVEL[NS] = {0.6f, 1.5f, 1.1f, 0.6f, 0.95f, 0.7f};
-static const float SEND[NS] = {0.0f, 0.22f, 0.08f, 0.0f, 0.55f, 0.4f};    /* into the room */
+static const float LEVEL[NS] = {0.58f, 0.16f, 0.20f, 0.63f};   /* PIANO, DRONE, SUB, PAD: set by measure (tests/render.c) */
 
 static uint32_t rnd = 22222u;
 static float noise(void) { rnd = rnd * 1664525u + 1013904223u; return (float)(int32_t)rnd * (1.0f / 2147483648.0f); }
 static float midi_hz(float n) { return 440.0f * fm_exp2f((n - 69.0f) / 12.0f); }
-static int scale(int deg)                              /* degree of D natural minor -> semitones from D */
-{
-    static const uint8_t K[7] = {0, 2, 3, 5, 7, 8, 10};
-    int o = (deg + 70) / 7 - 10;
-    return 12 * o + K[deg - 7 * o];
-}
+static float wrap1(float p) { return p - fm_floorf(p); }
 
 typedef struct { float lp, bp; } svf_t;
 static float svf_lp(svf_t *s, float x, float f, float q)
@@ -41,262 +39,334 @@ static float svf_lp(svf_t *s, float x, float f, float q)
     s->lp = fm_flush(s->lp); s->bp = fm_flush(s->bp);
     return s->lp;
 }
-static float svf_f(float fc) { fc = fm_minf(fc, SR * 0.2f); return 2.0f * fm_sin_pi(fc * (1.0f / SR)); }
+static float svf_bp(svf_t *s, float x, float f, float q) { svf_lp(s, x, f, q); return s->bp; }
+static float svf_f(float fc) { fc = fm_clampf(fc, 20.0f, SR * 0.2f); return 2.0f * fm_sin_pi(fc * (1.0f / SR)); }
 
-/* attack in samples, length and loudness by consonant: m n l t k s */
-static const float C_ATT[NCONS] = {0.018f * SR, 0.009f * SR, 0.006f * SR, 1.0f, 1.0f, 0.012f * SR};
-static const float C_LEN[NCONS] = {1.25f, 1.0f, 1.5f, 0.6f, 0.85f, 1.1f};
-static const float C_AMP[NCONS] = {0.75f, 0.85f, 0.85f, 0.95f, 1.15f, 0.8f};
-
-/* ---- kick (Submerged): a sine with a fast pitch drop, driven */
-static struct { float ph, env, t, lp, f, dec, att, drive, open, click, amp; } vk;
-static void kick_hit(const syl_t *y)
+static float blep(float ph, float dt)
 {
-    vk.ph = 0.0f; vk.env = 1.0f; vk.t = 0.0f; vk.att = C_ATT[y->c]; vk.amp = C_AMP[y->c];
-    vk.f = 36.0f + 0.30f * 30.0f + (float)(y->v - V_O) * 5.0f;
-    float len = 0.45f * C_LEN[y->c];
-    vk.dec = 1.0f - 1.0f / (SR * (0.04f + len * len * 0.7f));
-    vk.drive = 1.0f + 0.35f * 5.0f + (y->c == C_K ? 2.0f : 0.0f);
-    vk.open = 0.2f + 0.09f * (float)y->v;
-    vk.click = y->c == C_S || y->c == C_T ? 0.25f : 0.0f;
-}
-static float kick_next(void)
-{
-    if (vk.env <= 0.0005f) return 0.0f;
-    float f = vk.f * (1.0f + 3.0f * fm_expf(-vk.t / (0.025f * SR)));
-    vk.ph += f / SR; if (vk.ph >= 1.0f) vk.ph -= 1.0f;
-    float s = fm_tanhf(fm_sin_turns(vk.ph) * vk.env * vk.drive);
-    if (vk.t < 90.0f) s += vk.click * noise() * (1.0f - vk.t / 90.0f);
-    vk.lp += vk.open * (s - vk.lp);
-    vk.env *= vk.dec; vk.t += 1.0f;
-    return vk.lp * vk.amp * fm_minf(1.0f, vk.t / vk.att);
-}
-
-/* ---- snare (Sunnn 0.5): a sample at 22050 Hz; the vowel is its pitch, the consonant how long it rings */
-static float sn_pos = (float)SN_N, sn_g, sn_step, sn_dec, sn_att;
-static void snare_hit(const syl_t *y)
-{
-    sn_pos = 0.0f; sn_g = C_AMP[y->c] * 0.35f / 127.0f;
-    sn_step = fm_exp2f((float)(y->v - V_A) * 0.14f);
-    sn_dec = y->c == C_T ? 0.9993f : y->c == C_K ? 0.9998f : 1.0f;
-    sn_att = y->c <= C_N ? 220.0f : 0.0f;
-}
-static float snare_next(void)
-{
-    if (sn_pos >= (float)(SN_N - 1)) return 0.0f;
-    int i = (int)sn_pos; float f = sn_pos - (float)i;
-    float att = sn_att > 0.0f ? fm_minf(1.0f, sn_pos / sn_att) : 1.0f;
-    float s = ((float)SN_SMP[i] + ((float)SN_SMP[i + 1] - (float)SN_SMP[i]) * f) * sn_g * att;
-    sn_pos += sn_step; sn_g *= sn_dec;
-    return s;
-}
-
-/* ---- hats (Submerged): a sample at the output's rate */
-static float hs_pos = (float)HAT_N, hs_env, hs_step, hs_dec, hs_att, hs_amp, hs_out[2];
-static void hat_hit(const syl_t *y)
-{
-    hs_pos = 0.0f; hs_env = 1.0f; hs_amp = C_AMP[y->c];
-    hs_step = fm_exp2f((float)(y->v - V_A) * 0.16f);
-    hs_dec = y->c == C_T ? 0.9988f : y->c == C_K ? 0.99945f : y->c == C_S ? 1.0f : 0.9996f;
-    hs_att = y->c <= C_N ? 500.0f : y->c == C_L ? 1000.0f : 0.0f;
-}
-static void hat_next(void)                             /* two samples at 44100 */
-{
-    for (int k = 0; k < 2; k++) {
-        hs_out[k] = 0.0f;
-        if (hs_pos >= (float)(HAT_N - 1)) continue;
-        int at = (int)hs_pos;
-        float fr = hs_pos - (float)at, a = (float)HAT_SMP[at], b = (float)HAT_SMP[at + 1];
-        float att = hs_att > 0.0f ? fm_clampf(hs_pos / hs_att, 0.0f, 1.0f) : 1.0f;
-        hs_out[k] = (a + (b - a) * fr) * (1.0f / 32000.0f) * hs_env * att * hs_amp;
-        hs_env *= hs_dec; hs_pos += hs_step;
-    }
-}
-
-/* ---- bass (Submerged): a sine toward a triangle, a second harmonic, a soft clip and a low pass */
-static struct { float ph, inc, env, dec, lp, t, att, cut, harm, amp; } vb;
-static void bass_hit(const syl_t *y)
-{
-    vb.inc = midi_hz((float)(38 + scale(y->deg))) / SR;
-    float len = 0.45f * C_LEN[y->c];
-    vb.dec = 1.0f - 1.0f / (SR * (0.08f + len * len * 1.6f));
-    vb.env = 1.0f; vb.t = 0.0f; vb.amp = C_AMP[y->c];
-    vb.att = fm_maxf(0.008f * SR, C_ATT[y->c]);
-    vb.cut = 0.11f * fm_exp2f((float)(y->v - V_O) * 0.6f);
-    vb.harm = 0.15f + 0.09f * (float)y->v;
-}
-static float bass_next(void)
-{
-    if (vb.env <= 0.0005f) return 0.0f;
-    vb.ph += vb.inc; if (vb.ph >= 1.0f) vb.ph -= 1.0f;
-    float a = fm_sin_turns(vb.ph), h = fm_sin_turns(vb.ph * 2.0f >= 1.0f ? vb.ph * 2.0f - 1.0f : vb.ph * 2.0f) * vb.harm;
-    vb.lp += fm_clampf(vb.cut, 0.005f, 0.9f) * (fm_tanhf((a + h) * 1.4f) - vb.lp);
-    float s = vb.lp * vb.env * fm_minf(1.0f, vb.t / vb.att) * vb.amp;
-    vb.env *= vb.dec; vb.t += 1.0f;
-    return s;
-}
-
-/* ---- pad (Sunnn, the organ): three voices, a chord on the syllable's degree; drawbars 1 2 3 4 and the octave below */
-static struct { float ph[2], f, g; } pv[3];
-static float pad_gate_left, pad_att, pad_fc = 0.5f, pad_amp, pad_shiver;
-static svf_t pad_f;
-static void pad_hit(const syl_t *y, float sixteenth)
-{
-    for (int v = 0; v < 3; v++) pv[v].f = midi_hz((float)(50 + scale(y->deg + 2 * v))) / SR;
-    pad_gate_left = sixteenth * 7.0f * fm_minf(C_LEN[y->c], 1.1f);
-    pad_att = y->c <= C_N ? 0.00018f : y->c == C_L ? 0.00030f : 0.0015f;
-    pad_fc = svf_f(2546.0f * fm_exp2f((float)(y->v - V_A) * 0.55f));
-    pad_amp = C_AMP[y->c];
-}
-static float pad_next(void)
-{
-    float tg = pad_gate_left > 0.0f ? 1.0f : 0.0f, tot = 0.0f;
-    pad_gate_left -= 1.0f;
-    pad_shiver += 5.2f / SR; if (pad_shiver >= 1.0f) pad_shiver -= 1.0f;
-    float sh = 1.0f + 0.0016f * fm_sin_turns(pad_shiver);
-    for (int v = 0; v < 3; v++) {
-        pv[v].g += (tg - pv[v].g) * (tg > pv[v].g ? pad_att : 0.00022f);
-        if (pv[v].g < 0.0004f) continue;
-        pv[v].ph[0] += pv[v].f; if (pv[v].ph[0] >= 1.0f) pv[v].ph[0] -= 1.0f;
-        pv[v].ph[1] += 0.5f * pv[v].f; if (pv[v].ph[1] >= 1.0f) pv[v].ph[1] -= 1.0f;
-        float p = pv[v].ph[0] * sh, pl = pv[v].ph[1] * sh; pl -= fm_floorf(pl);
-        tot += pv[v].g * (1.5f * fm_sin_turns(pl) + 1.2f * fm_sin_turns(p - fm_floorf(p)) + 0.7f * fm_sin_turns(p * 2.0f - fm_floorf(p * 2.0f))
-             + 0.45f * fm_sin_turns(p * 3.0f - fm_floorf(p * 3.0f)) + 0.25f * fm_sin_turns(p * 4.0f - fm_floorf(p * 4.0f)));
-    }
-    return svf_lp(&pad_f, tot * 0.07f, pad_fc, 0.714f) * pad_amp;
-}
-
-/* ---- lead (Wirfahrn, Odyssey): a saw and a pulse through two resonant low passes that close as the note goes on */
-static struct { float ph, cur, note, env, fenv, vt, vph, gate, att, tone, f, amp, glide; svf_t a, b; uint32_t n; } ld = {.cur = 62, .note = 62};
-static void lead_hit(const syl_t *y, float sixteenth)
-{
-    ld.note = (float)(62 + scale(y->deg));
-    ld.gate = sixteenth * 1.6f * C_LEN[y->c];
-    ld.glide = y->c == C_L ? 0.01f : 0.2f;
-    ld.att = y->c <= C_N ? 0.004f : 0.02f;
-    ld.tone = fm_exp2f((float)(y->v - V_A) * 0.55f);
-    ld.fenv = 1.0f; ld.vt = 0.0f; ld.amp = C_AMP[y->c];
-}
-static float blep(float t, float dt)
-{
-    if (t < dt) { t /= dt; return t + t - t * t - 1.0f; }
-    if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
+    if (ph < dt) { float t = ph / dt; return t + t - t * t - 1.0f; }
+    if (ph > 1.0f - dt) { float t = (ph - 1.0f) / dt; return t * t + t + t + 1.0f; }
     return 0.0f;
 }
 static float saw(float ph, float dt) { return 2.0f * ph - 1.0f - blep(ph, dt); }
-static float lead_next(void)
+
+/* how a consonant strikes a note: the level it starts from in the slot (a hard one speaks again), and how long the swell takes */
+static const float C_FLOOR[NCONS] = {0.60f, 0.50f, 0.40f, 0.10f, 0.05f, 0.35f};
+static const float C_ATT[NCONS] = {0.45f, 0.25f, 0.12f, 0.012f, 0.006f, 0.30f};      /* seconds */
+typedef struct { float e, k; } senv_t;
+static void senv_hit(senv_t *s, int c, float len) { s->e = C_FLOOR[c]; s->k = 1.0f / (C_ATT[c] * len * SR + 1.0f); }
+static float senv_next(senv_t *s) { s->e += (1.0f - s->e) * s->k; return s->e; }
+
+/* what the sound as a whole is doing: the glide, the filters' opening, the room, how gritty */
+static float glide_k = 0.0005f, cutm = 1.0f, cutm_t = 1.0f, revm = 1.0f, gritv, lvl_sub = 1.0f, lvl_pad = 1.0f;
+static float slot_len = 4.0f, pn_gap = 1.25f;
+static int pn_count = 3;
+
+static void mood_apply(void)
 {
-    int on = ld.gate > 0.0f;
-    ld.gate -= 1.0f;
-    if (!on && ld.env < 1e-4f) { ld.env = 0.0f; return 0.0f; }
-    ld.cur += (ld.note - ld.cur) * ld.glide * 0.1f;
-    if (!(ld.n++ & 15u)) {
-        float vd = 0.18f * fm_clampf((ld.vt - 0.4f) * 2.5f, 0.0f, 1.0f);
-        float hz = midi_hz(ld.cur + vd * fm_sin_turns(ld.vph));
-        ld.f = svf_f(hz * (3.0f + 6.0f * ld.fenv) * ld.tone);
-        ld.vt += 16.0f / SR; ld.vph += 16.0f * 5.5f / SR; if (ld.vph >= 1.0f) ld.vph -= 1.0f;
-        ld.fenv *= 0.97f;
-    }
-    float dt = midi_hz(ld.cur) / SR, ph2 = ld.ph + 0.35f; if (ph2 >= 1.0f) ph2 -= 1.0f;
-    float x = 0.6f * saw(ld.ph, dt) + 0.4f * (saw(ld.ph, dt) - saw(ph2, dt));
-    ld.ph += dt; if (ld.ph >= 1.0f) ld.ph -= 1.0f;
-    x = svf_lp(&ld.a, x, ld.f, 1.1f);
-    x = svf_lp(&ld.b, x, ld.f, 1.4f);
-    ld.env += ((on ? 1.0f : 0.0f) - ld.env) * (on ? ld.att : 0.0006f);
-    return x * ld.env * ld.amp * 0.5f;
+    const float *m = lang.mood;
+    float A = lang.ascendit * 0.01f, S = lang.solve * 0.01f;
+    cutm_t = fm_clampf((0.3f + 1.4f * A) * (1.0f + 0.5f * m[S_DRONE] + 0.25f * m[S_PIANO] - 0.45f * m[S_SUB] - 0.15f * m[S_PAD]), 0.12f, 2.4f);
+    revm = fm_clampf(1.0f + 0.5f * m[S_PAD] + 0.4f * m[S_SUB] - 0.5f * m[S_DRONE], 0.4f, 1.8f);
+    gritv = m[S_DRONE];
+    lvl_sub = 1.0f + 0.4f * m[S_SUB]; lvl_pad = 1.0f + 0.4f * m[S_PAD];
+    glide_k = 1.0f / ((0.04f + 1.8f * S) * SR);
+    float base = 8.0f * fm_exp2f(-2.0f * (float)speed * 0.01f);
+    slot_len = base * (1.0f - 0.15f * m[S_PIANO] + 0.25f * m[S_PAD]);
+    pn_gap = 1.25f * (1.0f - 0.35f * m[S_PIANO] + 0.4f * m[S_SUB]) * (slot_len / 4.0f);
+    pn_count = m[S_SUB] > 0.55f ? 2 : m[S_PIANO] > 0.6f ? 4 : 3;
 }
 
-/* ---- the room: four combs and two all-passes */
-static float cmb[4][1800] PLAT_POOL, apb[2][342] PLAT_POOL;
-static float cmb_lp[4];
-static int ci[6];
-static void room(float x, float *l, float *r)
+/* ---- SUB */
+static struct { float ph, f, ft, g, gt, bright; senv_t e; } sb;
+static float sub_next(void)
 {
-    static const uint16_t CL[6] = {1116, 1291, 1493, 1777, 341, 113};
-    float c[4];
+    sb.f += (sb.ft - sb.f) * glide_k;
+    sb.ph = wrap1(sb.ph + sb.f * (1.0f / SR));
+    sb.g += (sb.gt - sb.g) * 0.0004f;
+    float h = fm_clampf(0.04f + 0.30f * sb.bright * cutm, 0.0f, 0.5f);
+    float x = fm_sin_turns(sb.ph) + h * fm_sin_turns(wrap1(sb.ph * 2.0f)) + h * 0.5f * fm_sin_turns(wrap1(sb.ph * 3.0f));
+    return fm_tanhf(x * 1.3f) * senv_next(&sb.e) * sb.g * 0.7f;
+}
+
+/* ---- PAD */
+static struct { float f[4], ft[4], p[4][2], g[4], gt[4]; svf_t lp; float cut, bright, ff; uint8_t n; senv_t e; } pd;
+static float pad_next(void)
+{
+    float tot = 0.0f;
     for (int k = 0; k < 4; k++) {
-        float y = cmb[k][ci[k]];
-        cmb_lp[k] = fm_flush(cmb_lp[k] + 0.45f * (y - cmb_lp[k]));
-        cmb[k][ci[k]] = x + cmb_lp[k] * 0.82f;
-        if (++ci[k] >= CL[k]) ci[k] = 0;
-        c[k] = y;
+        pd.f[k] += (pd.ft[k] - pd.f[k]) * glide_k;
+        pd.g[k] += (pd.gt[k] - pd.g[k]) * 0.0004f;
+        if (pd.g[k] < 1e-5f && pd.gt[k] == 0.0f) continue;
+        float dt = pd.f[k] * (1.0f / SR);
+        float d0 = dt * 0.996f, d1 = dt * 1.0043f;
+        pd.p[k][0] += d0; if (pd.p[k][0] >= 1.0f) pd.p[k][0] -= 1.0f;
+        pd.p[k][1] += d1; if (pd.p[k][1] >= 1.0f) pd.p[k][1] -= 1.0f;
+        tot += (saw(pd.p[k][0], d0) + saw(pd.p[k][1], d1)) * pd.g[k];
     }
-    float o[2] = {c[0] + c[2], c[1] + c[3]};
-    for (int k = 0; k < 2; k++) {
-        float y = apb[k][ci[4 + k]], w = o[k] + 0.5f * y;
-        apb[k][ci[4 + k]] = fm_flush(w);
-        if (++ci[4 + k] >= CL[4 + k]) ci[4 + k] = 0;
-        o[k] = y - 0.5f * w;
+    pd.cut += (pd.bright - pd.cut) * 0.0002f;
+    pd.ff = svf_f((350.0f + 1500.0f * pd.cut) * cutm);
+    float x = svf_lp(&pd.lp, tot, pd.ff, 0.8f);
+    return x * senv_next(&pd.e) * 0.06f;
+}
+
+/* ---- PIANO: a few notes at a time, each its own place in the stereo field */
+#define PN_V 6
+static struct { float pos, step, vel, pl, pr; uint32_t age; uint8_t on; } pn[PN_V];
+static struct { int32_t wait; float note, vel; uint8_t pend; } pq[4];
+static svf_t pn_lpl, pn_lpr;
+static void piano_hit(float midi, float vel, int side)
+{
+    int k = 0;
+    for (int i = 0; i < PN_V; i++) { if (!pn[i].on) { k = i; break; } if (pn[i].age > pn[k].age) k = i; }
+    float p = 0.5f + (side ? 0.22f : -0.22f);
+    pn[k].pos = 0.0f; pn[k].step = fm_exp2f((midi - 84.0f) * (1.0f / 12.0f)); pn[k].vel = vel; pn[k].age = 0; pn[k].on = 1;
+    pn[k].pl = fm_sqrtf(1.0f - p); pn[k].pr = fm_sqrtf(p);
+}
+static void piano_next(float *l, float *r)
+{
+    float a = 0.0f, b = 0.0f;
+    for (int q = 0; q < 4; q++)
+        if (pq[q].pend && --pq[q].wait <= 0) { pq[q].pend = 0; piano_hit(pq[q].note, pq[q].vel, q & 1); }
+    for (int i = 0; i < PN_V; i++) {
+        if (!pn[i].on) continue;
+        int p = (int)pn[i].pos;
+        if (p >= PN_N - 2) { pn[i].on = 0; continue; }
+        float fr = pn[i].pos - (float)p, z = ((float)PN_SMP[p] + ((float)PN_SMP[p + 1] - (float)PN_SMP[p]) * fr) * (1.0f / 32768.0f);
+        float t = (float)pn[i].age * (1.0f / SR);
+        float g = fm_expf(-t / 1.0f) * (t > 0.6f ? fm_maxf(0.0f, 1.0f - (t - 0.6f) / 1.6f) : 1.0f);   /* the tail is the room's */
+        z *= g * pn[i].vel;
+        a += z * pn[i].pl; b += z * pn[i].pr;
+        pn[i].pos += pn[i].step; pn[i].age++;
+        if (g < 1e-4f && t > 0.6f) pn[i].on = 0;
     }
-    *l = o[0]; *r = o[1];
+    float f = svf_f(4500.0f * fm_minf(cutm, 1.6f));
+    *l = svf_lp(&pn_lpl, a, f, 0.8f) * 0.9f; *r = svf_lp(&pn_lpr, b, f, 0.8f) * 0.9f;
+}
+
+/* ---- DRONE: two voices (a note and, if the harmony allows, its fifth), each of three layers */
+#define DN_P 8
+typedef struct {
+    float f, ft, g, gt, cph[3], pw[3], pph[DN_P], pa[DN_P], pd[DN_P], drift[3];
+    svf_t lp[2], rb[3]; float ff;
+    uint32_t n;
+} dron_t;
+static dron_t dn[4];                                  /* two notes, each in two layers: a new note starts in the idle layer while the old one fades out */
+static uint8_t dn_L[2];
+static float dn_ft[2];
+static senv_t dn_e;
+static float dn_bright, dn_cut;
+static float dron_next(int v, float *out_l, float *out_r)
+{
+    dron_t *d = &dn[v];
+    d->f = d->ft;                                                                     /* no glide: sliding through other pitches would meet the other voices in dissonance */
+    d->g += (d->gt - d->g) * 0.0003f;
+    if (d->g < 1e-5f && d->gt == 0.0f) return 0.0f;
+    float dt = d->f * (1.0f / SR);
+    float det = (0.0032f + 0.0035f * gritv) * (1.0f + 0.4f * d->drift[0]);            /* the side saws' detune, a fraction of the pitch */
+    float ch = 0.0f;
+    static const float SW[3] = {0.21f, 0.29f, 0.37f}, SIDE[3] = {0.0f, -1.0f, 1.0f};
+    for (int j = 0; j < 3; j++) {
+        float dj = dt * (1.0f + SIDE[j] * det);
+        d->cph[j] += dj; if (d->cph[j] >= 1.0f) d->cph[j] -= 1.0f;
+        d->pw[j] = wrap1(d->pw[j] + SW[j] * (1.0f / SR));
+        float w = 0.5f + 0.18f * fm_sin_turns(d->pw[j]);                               /* the pulse width swaying */
+        float p2 = d->cph[j] + w; if (p2 >= 1.0f) p2 -= 1.0f;
+        ch += saw(d->cph[j], dj) - saw(p2, dj);
+    }
+    float ce = fm_clampf(dn_cut * cutm, 0.0f, 1.0f), hc = 1.0f + 39.0f * ce * ce;
+    if (!(d->n++ & 15u)) d->ff = svf_f(fm_clampf(d->f * hc, 60.0f, 9000.0f));
+    ch = svf_lp(&d->lp[0], ch, d->ff, 1.2f) * 0.20f;
+    float pa = 0.0f;                                                                    /* partials: sines, each level drifting by itself */
+    for (int k = 0; k < DN_P; k++) {
+        d->pph[k] = wrap1(d->pph[k] + d->f * (float)(k + 1) * (1.0f / SR));
+        if (d->f * (float)(k + 1) > 9000.0f) break;
+        pa += fm_sin_turns(d->pph[k]) * d->pa[k] * (1.0f + 0.6f * d->pd[k]);
+    }
+    if (!(d->n & 4095u)) {
+        for (int k = 0; k < DN_P; k++) {
+            d->pd[k] += (-d->pd[k] * 0.2f + 0.45f * noise()); d->pd[k] = fm_clampf(d->pd[k], -1.0f, 1.0f);
+            d->pa[k] = fm_exp2f(-(0.6f + 1.6f * (1.0f - fm_clampf(dn_cut * cutm * 0.7f, 0.0f, 1.0f))) * fm_log2f((float)(k + 1))) * (k & 1 ? 0.7f : 1.0f) * 0.17f;
+        }
+        d->drift[0] = fm_clampf(d->drift[0] * 0.8f + 0.5f * noise(), -1.0f, 1.0f);
+    }
+    float nz = noise() * 0.3f;                                                          /* breath: noise through three resonances */
+    float br = svf_bp(&d->rb[0], nz, svf_f(d->f * 2.0f), 0.05f) + 0.8f * svf_bp(&d->rb[1], nz, svf_f(d->f * 3.01f), 0.05f)
+             + 0.5f * svf_bp(&d->rb[2], nz, svf_f(d->f * 4.98f), 0.05f);
+    br *= (0.55f + 0.7f * gritv) * 0.22f;
+    float x = (ch + pa + br) * d->g;
+    float pan = (v >> 1) ? 0.72f : 0.28f;
+    *out_l += x * fm_sqrtf(1.0f - pan); *out_r += x * fm_sqrtf(pan);
+    return x;
+}
+
+/* ---- the effects and the room (fx.h, echo.h, from Sunnn). A sixteenth is an eighth of a slot; a bar is two slots. */
+static float s16(void) { return slot_len * SR * 0.125f; }
+#include "fx.h"
+#include "echo.h"
+static void fx_clear(void)
+{
+    memset(ch_a, 0, sizeof ch_a); memset(ch_b, 0, sizeof ch_b); memset(fl_a, 0, sizeof fl_a); memset(fl_b, 0, sizeof fl_b);
+    memset(rb_a, 0, sizeof rb_a); memset(rb_b, 0, sizeof rb_b);
+    memset(fxs, 0, sizeof fxs); memset(fxg, 0, sizeof fxg); memset(fx_rv, 0, sizeof fx_rv); memset(fx_dl, 0, sizeof fx_dl); memset(fx_dr, 0, sizeof fx_dr);
+    memset(fx_live, 0, sizeof fx_live);
+    dub_clear();
+    memset(bd_l, 0, sizeof bd_l); memset(bd_r, 0, sizeof bd_r); bd_d = 0.0f; memset(bd_f, 0, sizeof bd_f);
+    memset(rvi_b, 0, sizeof rvi_b); memset(rve_b, 0, sizeof rve_b);
+    memset(rvt_a, 0, sizeof rvt_a); memset(rvt_b, 0, sizeof rvt_b); memset(rvt_c, 0, sizeof rvt_c); memset(rvt_d, 0, sizeof rvt_d);
+    memset(rvu_a, 0, sizeof rvu_a); memset(rvu_b, 0, sizeof rvu_b); memset(rvu_c, 0, sizeof rvu_c); memset(rvu_d, 0, sizeof rvu_d);
+    memset(rv_buf, 0, sizeof rv_buf); memset(rv_lp, 0, sizeof rv_lp);
+    rv_lpa = rv_lpb = rv_tka = rv_tkb = 0.0f;
 }
 
 static void engine_silence(void)
 {
-    vk.env = 0.0f; vb.env = 0.0f; ld.env = 0.0f; ld.gate = 0.0f; sn_pos = (float)SN_N; hs_pos = (float)HAT_N; pad_gate_left = 0.0f;
-    for (int v = 0; v < 3; v++) pv[v].g = 0.0f;
-    memset(cmb, 0, sizeof cmb); memset(apb, 0, sizeof apb);
+    sb.gt = 0.0f; sb.g = 0.0f; pd.n = 0;
+    for (int k = 0; k < 4; k++) { pd.gt[k] = 0.0f; pd.g[k] = 0.0f; }
+    for (int v = 0; v < 4; v++) { dn[v].gt = 0.0f; dn[v].g = 0.0f; } dn_ft[0] = dn_ft[1] = 0.0f;
+    for (int i = 0; i < PN_V; i++) pn[i].on = 0;
+    for (int q = 0; q < 4; q++) pq[q].pend = 0;
+    fx_clear();
 }
 
-/* ---- the clock */
-static float step_left;
-static uint32_t step_count;
-static void on_step(uint32_t s)
+/* ---- the clock: a slot is one syllable */
+static float slot_left, fx_phase;
+static uint32_t rv_blk;
+static int started;
+static void sound_slot(void)
 {
-    int st = (int)(s % 16u);
-    float six = SR * 15.0f / (float)bpm;
-    now_step = s;
-    if (st == 0 && s && !frozen) lang_bar(&lang, &event);
-    for (int i = 0; i < NS; i++) {
-        speaker_t *p = &lang.sp[i];
-        if (p->muted) continue;
-        word_t *w = &p->w[p->cur];
-        for (int k = 0; k < w->n; k++) {
-            if (w->s[k].step != st) continue;
-            const syl_t *y = &w->s[k];
-            vu[i] = 1.0f;
-            if (i == S_KICK) kick_hit(y);
-            else if (i == S_SNARE) snare_hit(y);
-            else if (i == S_HATS) hat_hit(y);
-            else if (i == S_BASS) bass_hit(y);
-            else if (i == S_PAD) pad_hit(y, six);
-            else lead_hit(y, six);
+    int pos = (int)(lang.slot % NSYL), n, notes[8];
+    const speaker_t *sp = lang.sp;
+    /* SUB */
+    if (!sp[S_SUB].muted && (n = lang_notes(&lang, S_SUB, pos, notes)) > 0) {
+        const syl_t *y = &sp[S_SUB].s[pos];
+        sb.ft = midi_hz((float)notes[0]); if (sb.f < 1.0f) sb.f = sb.ft;
+        sb.gt = 1.0f * lvl_sub; sb.bright = (float)y->v * 0.25f; senv_hit(&sb.e, y->c, 1.4f); vu[S_SUB] = 1.0f;
+    } else sb.gt = 0.0f;
+    /* PAD */
+    if (!sp[S_PAD].muted && (n = lang_notes(&lang, S_PAD, pos, notes)) > 0) {
+        const syl_t *y = &sp[S_PAD].s[pos];
+        for (int k = 0; k < 4; k++) {
+            if (k < n) { pd.ft[k] = midi_hz((float)notes[k]); if (pd.f[k] < 1.0f) pd.f[k] = pd.ft[k]; pd.gt[k] = (k == 3 ? 0.55f : 1.0f) * lvl_pad; }
+            else pd.gt[k] = 0.0f;
         }
+        pd.bright = (float)y->v * 0.25f; senv_hit(&pd.e, y->c, 2.0f); vu[S_PAD] = 1.0f;
+    } else for (int k = 0; k < 4; k++) pd.gt[k] = 0.0f;
+    /* DRONE: it changes every other slot and holds its note through the next; a new note comes in beside the old, which fades out (no glide) */
+    if (!(lang.slot & 1u)) {
+        if (!sp[S_DRONE].muted && (n = lang_notes(&lang, S_DRONE, pos, notes)) > 0) {
+            const syl_t *y = &sp[S_DRONE].s[(lang.slot & ~1u) % NSYL];
+            int changed = 0;
+            for (int v = 0; v < 2; v++) {
+                float f = v < n ? midi_hz((float)notes[v]) : 0.0f;
+                if (f == dn_ft[v] && (f > 0.0f) == (dn[v * 2 + dn_L[v]].gt > 0.0f)) continue;
+                changed = 1;
+                dn[v * 2 + dn_L[v]].gt = 0.0f;
+                dn_L[v] ^= 1u;
+                dron_t *d = &dn[v * 2 + dn_L[v]];
+                dn_ft[v] = f;
+                if (f > 0.0f) { d->ft = d->f = f; d->g = 0.0f; d->gt = v ? 0.7f : 1.0f; } else d->gt = 0.0f;
+            }
+            dn_bright = (float)y->v * 0.25f;
+            (void)changed;
+            vu[S_DRONE] = 1.0f;
+        } else { for (int v = 0; v < 4; v++) dn[v].gt = 0.0f; dn_ft[0] = dn_ft[1] = 0.0f; }
     }
+    /* PIANO: a figure of up to four notes, the gap between them from the mood */
+    if (!sp[S_PIANO].muted && (n = lang_notes(&lang, S_PIANO, pos, notes)) > 0) {
+        static const float VEL[4] = {0.9f, 0.6f, 0.45f, 0.5f};
+        for (int q = 0; q < 4; q++) {
+            pq[q].pend = 0;
+            if (q >= pn_count) continue;
+            pq[q].note = (float)notes[q % n]; if (q >= n) pq[q].note += 12.0f * (float)(q / n);
+            if (pq[q].note > 96.0f) pq[q].note -= 12.0f;
+            pq[q].vel = VEL[q]; pq[q].wait = (int32_t)(1 + (float)q * pn_gap * SR); pq[q].pend = 1;
+        }
+        vu[S_PIANO] = 1.0f;
+    }
+    slot_no = lang.slot;
 }
 
 static void engine_reset(uint32_t seed)
 {
     lang_reset(&lang, seed);
     memset(&event, 0, sizeof event);
-    step_count = 0; step_left = 0.0f; now_step = 0;
+    engine_silence();
+    memset(&sb, 0, sizeof sb); memset(&pd, 0, sizeof pd); memset(dn, 0, sizeof dn); memset(pn, 0, sizeof pn);
+    for (int v = 0; v < 4; v++) { dn[v].pa[0] = 0.17f; for (int k = 0; k < DN_P; k++) dn[v].pa[k] = 0.17f / (float)(k + 1); }
+    dn_L[0] = dn_L[1] = 0; dn_e.e = 1.0f; dn_e.k = 0.0f;
+    mood_apply(); cutm = cutm_t;
+    slot_left = 0.0f; started = 0; slot_no = 0;
 }
 
-static void engine_frame(float *outl, float *outr)    /* one sample at 22050; hs_out holds the hats' two at 44100 */
+static void engine_frame(float *outl, float *outr)
 {
     if (reset_req) { engine_reset(reset_req); reset_req = 0; }
-    if (teach_req >= 0) {
-        int from = teach_req, to = pick_listener(&lang, from);
-        teach_req = -1;
-        if (to >= 0 && !frozen) teach(&lang, from, to, &event);
-    }
+    if (talk_req >= 0) { int t = talk_req; talk_req = -1; if (!frozen) lang_talk(&lang, t, &event); }
     if (playing) {
-        if (step_left <= 0.0f) { step_left += SR * 15.0f / (float)bpm; on_step(step_count++); }
-        step_left -= 1.0f;
+        if (slot_left <= 0.0f) {
+            if (started && !frozen) lang_slot(&lang, slot_len, &event);
+            else if (started) lang.slot++;
+            started = 1;
+            mood_apply();
+            sound_slot();
+            slot_left += slot_len * SR;
+        }
+        slot_left -= 1.0f;
     }
-    float x[NS];
-    x[S_KICK] = kick_next(); x[S_SNARE] = snare_next(); x[S_BASS] = bass_next(); x[S_PAD] = pad_next() * 1.6f; x[S_LEAD] = lead_next();
-    x[S_HATS] = 0.0f;
-    hat_next();
-    float dry = 0.0f, send = 0.0f;
-    for (int i = 0; i < NS; i++) {
-        float s = x[i] * LEVEL[i];
-        dry += s; send += s * SEND[i];
+    cutm += (cutm_t - cutm) * 0.0003f;
+    dn_cut += ((0.35f + 0.45f * dn_bright) - dn_cut) * 0.0002f;
+    float x[NS], pl, pr, dl = 0.0f, dr = 0.0f;
+    x[S_DRONE] = 0.0f;
+    piano_next(&pl, &pr);
+    x[S_SUB] = sub_next();
+    x[S_PAD] = pad_next();
+    float de = senv_next(&dn_e);
+    for (int v = 0; v < 4; v++) dron_next(v, &dl, &dr);
+    dl *= de; dr *= de;
+    x[S_PIANO] = 0.5f * (pl + pr);
+    /* the four voices, each through its own inserts, then the sends: echo, room, and the dub effects */
+    float t[NT][2], snd_run = 0.0f, snd_orb = 0.0f, snd_sw = 0.0f, send_d = 0.0f, send_r = 0.0f, dry[NT];
+    t[T_PIANO][0] = pl * LEVEL[S_PIANO]; t[T_PIANO][1] = pr * LEVEL[S_PIANO];
+    t[T_DRONE][0] = dl * LEVEL[S_DRONE]; t[T_DRONE][1] = dr * LEVEL[S_DRONE];
+    t[T_SUB][0] = t[T_SUB][1] = x[S_SUB] * LEVEL[S_SUB];
+    t[T_PAD][0] = t[T_PAD][1] = x[S_PAD] * LEVEL[S_PAD];
+    for (int i = 0; i < NT; i++) dry[i] = 0.5f * (t[i][0] + t[i][1]);
+    {
+        float sp = s16();
+        fx_phase += 1.0f / (32.0f * sp); if (fx_phase >= 1.0f) fx_phase -= 1.0f;
+        float pos = fx_phase, t16 = FRAC(pos * 2.0f) * 16.0f;
+        fx_ramp();
+        fx_pos2 = pos;
+        for (int i = 0; i < NT; i++) {
+            float *a = &t[i][0], *b = &t[i][1];
+            if (fx_idle[i] && nf.rise_g[i] == 0.0f) {
+                fx_idle_rec(i, *a, *b);
+                float m0 = 0.5f * (*a + *b); send_d += m0 * fx_dl[i]; send_r += m0 * fx_rv[i];
+                continue;
+            }
+            fx_process(i, a, b, t16, sp); rise_process(i, a, b, pos);
+            float m = 0.5f * (*a + *b);
+            snd_run += m * (float)fx_am[i][AM_RUNAWAY] * 0.018f;
+            snd_orb += m * (float)fx_am[i][AM_ORBIT] * 0.03f;
+            snd_sw += m * (float)fx_am[i][AM_SWELL] * 0.036f;
+            send_d += m * fx_dl[i];
+            send_r += m * fx_rv[i];
+        }
+        float dubl, dubr;
+        dub_process(snd_run, snd_orb, snd_sw, sp, pos, (int)(pos * 4.0f), &dubl, &dubr);
+        t[T_PAD][0] += dubl * 0.35f; t[T_PAD][1] += dubr * 0.35f;
     }
-    hs_out[0] *= LEVEL[S_HATS]; hs_out[1] *= LEVEL[S_HATS];
-    send += 0.5f * (hs_out[0] + hs_out[1]) * SEND[S_HATS];
-    float l, r;
-    room(send * 0.12f, &l, &r);
-    *outl = fm_tanhf((dry + l) * 0.8f);
-    *outr = fm_tanhf((dry + r) * 0.8f);
+    if (!(rv_blk++ & 255u)) rv_apply(25.0f * (revm - 1.0f));
+    float fl = 0.0f, fr = 0.0f;
+    for (int i = 0; i < NS; i++) if (rv_g[i] >= 0.0005f) rv_feed(i, dry[i], &fl, &fr);
+    float el = 0.0f, er = 0.0f, ea = 0.0f;
+    { float dlm = 0.0f; for (int i = 0; i < NT; i++) dlm = fm_maxf(dlm, fx_dl[i]); if (dlm > 0.002f) ea = 0.55f; }
+    repeat_fx(send_d, send_d, ea, &el, &er);
+    float rvl, rvr, rb = send_r * 0.05f;
+    reverb_hr(rb + fl * 0.17f, rb + fr * 0.17f, &rvl, &rvr);
+    float l = t[T_PIANO][0] + t[T_DRONE][0] + t[T_SUB][0] + t[T_PAD][0] + rvl * rv_ret + el * 0.9f;
+    float r = t[T_PIANO][1] + t[T_DRONE][1] + t[T_SUB][1] + t[T_PAD][1] + rvr * rv_ret + er * 0.9f;
+    *outl = fm_tanhf(l * 0.8f);
+    *outr = fm_tanhf(r * 0.8f);
 }

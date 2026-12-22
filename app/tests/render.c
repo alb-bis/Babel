@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The engine alone on the host: renders N seconds of a world to a stereo 16-bit WAV and reports its level.
+ *   render OUT.wav SECONDS SEED [holder 0..4] [solve] [coagula] [ascendit] [solo mask] */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#define PLAT_POOL
+static inline int32_t clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+#include "../engine.h"
+int main(int c, char **v)
+{
+    const char *out = c > 1 ? v[1] : "/tmp/babel.wav";
+    float secs = c > 2 ? (float)atof(v[2]) : 30.0f;
+    uint32_t seed = c > 3 ? (uint32_t)strtoul(v[3], 0, 0) : 1u;
+    if (c > 4) lang.renovat = (uint8_t)atoi(v[4]);
+    if (c > 5) lang.solve = (uint8_t)atoi(v[5]);
+    if (c > 6) lang.coagula = (uint8_t)atoi(v[6]);
+    if (c > 7) lang.ascendit = (uint8_t)atoi(v[7]);
+    int solo = c > 8 ? atoi(v[8]) : 15;
+    { const char *e = getenv("FXMASK"); if (e) for (int i = 0; i < NT; i++) fx_mask[i] = (uint32_t)strtoul(e, 0, 0);
+      e = getenv("FXAM"); if (e) for (int i = 0; i < NT; i++) for (int k = 0; k < NAM; k++) fx_am[i][k] = (uint8_t)atoi(e); }
+    reset_req = seed | 1u;
+    int n = (int)(secs * SR);
+    int16_t *buf = malloc((size_t)n * 4);
+    double e = 0, pk = 0;
+    for (int i = 0; i < n; i++) {
+        for (int w = 0; w < NS; w++) lang.sp[w].muted = !((solo >> w) & 1);
+        float l, r; engine_frame(&l, &r);
+        buf[2 * i] = (int16_t)(fmaxf(-1, fminf(1, l)) * 32000); buf[2 * i + 1] = (int16_t)(fmaxf(-1, fminf(1, r)) * 32000);
+        e += (double)l * l; if (fabs(l) > pk) pk = fabs(l);
+    }
+    FILE *f = fopen(out, "wb");
+    unsigned char h[44] = {'R','I','F','F',0,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,1,0,2,0,0x22,0x56,0,0,0x88,0x58,1,0,4,0,16,0,'d','a','t','a'};
+    int sz = n * 4, rr = 36 + sz; memcpy(h + 4, &rr, 4); memcpy(h + 40, &sz, 4);
+    fwrite(h, 44, 1, f); fwrite(buf, 4, (size_t)n, f); fclose(f);
+    printf("%s: rms %.1f dBFS, peak %.2f, mode %s, mood %.2f %.2f %.2f %.2f\n", out, 20 * log10(sqrt(e / n) + 1e-9), pk, MNAME[lang.mode], lang.mood[0], lang.mood[1], lang.mood[2], lang.mood[3]);
+    return 0;
+}

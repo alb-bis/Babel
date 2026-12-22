@@ -1,4 +1,4 @@
 wait 2000
 shot start.png
-wait 90000
+wait 60000
 shot later.png
