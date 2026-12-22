@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.3.2.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.3.3.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea

@@ -210,6 +210,7 @@ static void lang_talk(lang_t *g, int t, event_t *ev)
     }
     if (t < 0 || g->sp[t].muted) return;
     for (int i = 0; i < NS; i++) lw[i] = (i == t || g->sp[i].muted) ? 0.0f : (0.15f + G * (WET[i] ? 1.0f : 0.3f)) * (float)g->ins[i][3] * 0.02f;
+    lw[OPP[t]] = 0.0f;                                      /* the humour across the wheel is not even addressed: it resists, so nothing passes (and nothing is shown) */
     int l = pickw(g, lw);
     if (l < 0) return;
     int dp[NSYL], nd = 0;
@@ -219,7 +220,6 @@ static void lang_talk(lang_t *g, int t, event_t *ev)
     if (ev) { ev->from = (uint8_t)t; ev->to = (uint8_t)l; ev->pos = (uint8_t)q; ev->at = g->slot; ev->c = src.c; ev->v = src.v; }
     if (!nd) { if (ev) ev->kind = EV_SAME; return; }
     float keep = (1.0f - S) * (HOT[l] ? 0.3f : 1.0f) * 0.75f;
-    if (l == OPP[t]) keep = 1.0f;                           /* the humour across the wheel never gives way */
     if (lr_f(g) < keep) { if (ev) ev->kind = EV_KEEP; return; }
     syl_t n = src;
     n.deg = (uint8_t)near_allowed(l, src.deg);

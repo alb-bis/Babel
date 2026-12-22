@@ -25,6 +25,8 @@ static struct {
     uint8_t page, fx_to, ed, ins, glo_cur, dirty;
 } ui;
 
+static uint32_t k4_ms; static uint8_t k4_h = 0xFF;      /* the humour that K4 just chose: its tile lights up */
+
 void app_say(const char *a, const char *b)
 {
     int i = 0;
@@ -193,6 +195,8 @@ static void input(void)
         else {
             lang.renovat = (uint8_t)clamp((int32_t)lang.renovat + (e > 0 ? 1 : -1), 0, 4);
             lang.holder = lang.renovat ? (uint8_t)(lang.renovat - 1) : (uint8_t)((lang.slot / (uint32_t)SEASON_SLOTS) % NS);   /* the bar answers at once; the mood follows slowly */
+            if (lang.mood[lang.holder] < 0.4f) lang.mood[lang.holder] = 0.4f;   /* the tile lights up, and its vividness grows on from there */
+            k4_h = lang.holder; k4_ms = plat_ms();
             if (lang.renovat) app_say(HNAME[lang.renovat - 1], "LEADS"); else app_say("MOODS", "SHIFT");
         }
     }
@@ -428,6 +432,7 @@ static void paint_home(void)
             if (i == glow_from && ag < 1500u) a = (int)(256u - ag * 256u / 1500u);
             if (i == glow_to && ag > 350u && ag < 1850u) a = (int)(256u - (ag - 350u) * 256u / 1500u);
         }
+        if (i == k4_h && now - k4_ms < 1600u) { int f = (int)(256u - (now - k4_ms) * 256u / 1600u); if (f > a) a = f; }
         if (a) edge = mixc(edge, col, a);
         rhombus(x, y, CELL - 1, mixc(GROUND, col, 12 + (int)(lang.mood[i] * 96.0f) + (vu[i] > 0.4f ? 12 : 0)), edge);
         small_c(x, y + 9, SNAME[i], col, 0.7f);
