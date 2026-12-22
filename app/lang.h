@@ -199,6 +199,8 @@ static void mutate_syl(lang_t *g, syl_t *y, int who)         /* one mishearing: 
 }
 
 /* one conversation: `t` says a syllable of its word to someone (t < 0: whoever talks now); the listener may keep its own, or hear it wrongly */
+static const uint8_t OPP[NS] = {S_SUB, S_PAD, S_PIANO, S_DRONE};   /* the opposite humour on the wheel: it resists (indexed by voice) */
+
 static void lang_talk(lang_t *g, int t, event_t *ev)
 {
     float S = g->solve * 0.01f, G = g->coagula * 0.01f, tw[NS], lw[NS];
@@ -216,7 +218,9 @@ static void lang_talk(lang_t *g, int t, event_t *ev)
     syl_t src = g->sp[t].s[q], *dst = &g->sp[l].s[q];
     if (ev) { ev->from = (uint8_t)t; ev->to = (uint8_t)l; ev->pos = (uint8_t)q; ev->at = g->slot; ev->c = src.c; ev->v = src.v; }
     if (!nd) { if (ev) ev->kind = EV_SAME; return; }
-    if (lr_f(g) < (1.0f - S) * (HOT[l] ? 0.3f : 1.0f) * 0.75f) { if (ev) ev->kind = EV_KEEP; return; }
+    float keep = (1.0f - S) * (HOT[l] ? 0.3f : 1.0f) * 0.75f;
+    if (l == OPP[t]) keep = 1.0f;                           /* the humour across the wheel never gives way */
+    if (lr_f(g) < keep) { if (ev) ev->kind = EV_KEEP; return; }
     syl_t n = src;
     n.deg = (uint8_t)near_allowed(l, src.deg);
     if (lr_f(g) < S * (HOT[l] ? 1.0f : 0.3f) * 0.6f) { mutate_syl(g, &n, l); if (ev) ev->mis = 1; }
@@ -244,8 +248,8 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
     int p = (pos + 1) % NSYL;                            /* the slot about to sound */
     if (lr_f(g) > 0.5f - 0.4f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
     else lang_talk(g, -1, ev);
-    {   int h = lr_n(g, NS);                              /* a voice coins a syllable of its own */
-        if (!g->sp[h].muted && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f)) {
+    {   int h = lr_n(g, NS);                              /* a voice coins a syllable of its own; the one with the prestige never stops changing */
+        if (!g->sp[h].muted && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f) + (h == g->holder ? 0.25f : h == OPP[g->holder] ? 0.12f : 0.0f)) {
             int q = lr_n(g, NSYL); syl_t *y = &g->sp[h].s[q];
             if (lr_n(g, 2)) y->c = DIA_C[h][lr_n(g, 3)]; else y->v = DIA_V[h][lr_n(g, 2)];
             y->org = (uint8_t)h;
@@ -254,7 +258,13 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
         }
     }
     if (p == 0) {                                         /* a new word begins: the mode may move one step toward the mood */
-        int target = (int)g->base_mode - (int)(2.0f * (g->mood[S_PIANO] - g->mood[S_SUB]) + (g->mood[S_PIANO] > g->mood[S_SUB] ? 0.5f : -0.5f));
+        static const float MOFF[NS] = {0.0f, 2.0f, 3.0f, 5.0f};   /* each humour's own mode: Lydian, Mixolydian, Dorian, Phrygian; ALGORITHM turns them all together */
+        float ms = 0.001f, mx = 0.0f;
+        for (int i = 0; i < NS; i++) { ms += g->mood[i]; mx += g->mood[i] * MOFF[i]; }
+        float want = mx / ms + (float)g->base_mode - 3.0f;
+        int target = (int)g->mode;
+        if (want > (float)g->mode + 0.6f) target = g->mode + 1;
+        else if (want < (float)g->mode - 0.6f) target = g->mode - 1;
         if (target < 0) target = 0;
         if (target >= NMODE) target = NMODE - 1;
         if (target != g->mode) {

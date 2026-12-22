@@ -80,6 +80,8 @@ static void mood_apply(void)
 
 /* ---- SUB */
 static struct { float ph, f, ft, g, gt, bright; senv_t e; } sb;
+static uint8_t dbg_off;                                  /* diagnostic: blocks switched off from the GLO page (bit set = off: 1 piano, 2 drone, 4 sub, 8 pad, 16 fx, 32 reverb) */
+
 static float sub_next(void)
 {
     sb.f += (sb.ft - sb.f) * glide_k;
@@ -319,11 +321,11 @@ static void engine_frame(float *outl, float *outr)
     dn_cut += ((0.35f + 0.45f * dn_bright) - dn_cut) * 0.0002f;
     float x[NS], pl, pr, dl = 0.0f, dr = 0.0f;
     x[S_DRONE] = 0.0f;
-    piano_next(&pl, &pr);
-    x[S_SUB] = sub_next();
-    x[S_PAD] = pad_next();
+    if (dbg_off & 1u) pl = pr = 0.0f; else piano_next(&pl, &pr);
+    x[S_SUB] = dbg_off & 4u ? 0.0f : sub_next();
+    x[S_PAD] = dbg_off & 8u ? 0.0f : pad_next();
     float de = senv_next(&dn_e);
-    for (int v = 0; v < 4; v++) dron_next(v, &dl, &dr);
+    if (!(dbg_off & 2u)) for (int v = 0; v < 4; v++) dron_next(v, &dl, &dr);
     dl *= de; dr *= de;
     x[S_PIANO] = 0.5f * (pl + pr);
     /* the four voices, each through its own inserts, then the sends: echo, room, and the dub effects */
@@ -351,7 +353,7 @@ static void engine_frame(float *outl, float *outr)
         fx_pos2 = pos;
         for (int i = 0; i < NT; i++) {
             float *a = &t[i][0], *b = &t[i][1];
-            if (fx_idle[i] && nf.rise_g[i] == 0.0f) {
+            if ((fx_idle[i] && nf.rise_g[i] == 0.0f) || (dbg_off & 16u)) {
                 fx_idle_rec(i, *a, *b);
                 float m0 = 0.5f * (*a + *b); send_d += m0 * fx_dl[i]; send_r += m0 * fx_rv[i];
                 continue;
@@ -375,7 +377,7 @@ static void engine_frame(float *outl, float *outr)
     { float dlm = 0.0f; for (int i = 0; i < NT; i++) dlm = fm_maxf(dlm, fx_dl[i]); if (dlm > 0.002f) ea = 0.55f; }
     repeat_fx(send_d, send_d, ea, &el, &er);
     float rvl, rvr, rb = send_r * 0.05f;
-    reverb_hr(rb + fl * 0.17f, rb + fr * 0.17f, &rvl, &rvr);
+    if (dbg_off & 32u) rvl = rvr = 0.0f; else reverb_hr(rb + fl * 0.17f, rb + fr * 0.17f, &rvl, &rvr);
     float l = t[T_PIANO][0] + t[T_DRONE][0] + t[T_SUB][0] + t[T_PAD][0] + rvl * rv_ret + el * 0.9f;
     float r = t[T_PIANO][1] + t[T_DRONE][1] + t[T_SUB][1] + t[T_PAD][1] + rvr * rv_ret + er * 0.9f;
     *outl = fm_tanhf(l * 0.8f);

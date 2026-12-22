@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.2.2.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.3.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -27,7 +27,7 @@ sit on a minor second or a tritone with each other, so the result stays harmonio
 
 One voice at a time holds the **prestige** (it follows the seasons: spring PIANO, summer DRONE, autumn SUB, winter PAD).
 The longer it holds it, the more its humour takes over the sound: sanguine brighter and busier, choleric scratchy,
-melancholic darker and sparser with a long reverb, phlegmatic slow and relaxed. The mode may only move by one note at a
+melancholic darker and sparser with a long reverb, phlegmatic slow and relaxed. Each humour has a mode of its own (sanguine Lydian, choleric Mixolydian, phlegmatic Dorian, melancholic Phrygian; ALGORITHM turns all four together), and the mode follows the humour that rules. It may only move by one note at a
 time, so the harmony is always close to what came before.
 
 ## Controls
@@ -40,7 +40,8 @@ time, so the harmony is always close to what came before.
 | K4 RENOVAT | Who holds the prestige: AUTO (the seasons), or PIANO, DRONE, SUB, PAD |
 | SELECT | Speed (length of a step, 4 to 16 s) |
 | SEL | The instruments page (below) |
-| ALGORITHM | Home mode (Lydian to Phrygian) |
+| GLO | Diagnostics: CPU load with a history, peak, xruns, draw time, switches to turn each block off (SELECT picks it, K1 toggles), step length, mode, how different the words are, the four humours |
+| ALGORITHM | Colour of the modes: turns the four humours' modes together (Lydian to Phrygian) |
 | FX | The FX page (below) |
 | EDIT | The room (below) |
 | HOME | Back to the wheel |
@@ -63,7 +64,12 @@ WIDTH and RETURN (SELECT chooses the voice or ROOM). The melancholic and phlegma
 The **SEL** page shows one instrument at a time (SELECT picks it): LEVEL, TONE (a low-pass for that voice), TALK (how readily it speaks up)
 and EAR (how readily it listens and learns).
 
-The prestige changes in AUTO about every two and a half minutes, and a humour takes one to two minutes to take over.
+The prestige changes in AUTO about every two and a half minutes, and a humour takes one to two minutes to take over. The bar answers
+as soon as K4 is turned; the sound follows slowly.
+
+Each humour has an element (sanguine air, choleric fire, melancholic earth, phlegmatic water). The voice with the prestige is imitated by the
+others, and it never stops changing its own word (it coins a syllable every couple of minutes), so the piece keeps moving even when
+the prestige is fixed. The humour across the wheel (PIANO and SUB, DRONE and PAD) never gives way to the other, so at least two words always stay apart.
 
 ## The drone
 

@@ -15,14 +15,14 @@ typedef struct {
 static save_t save;
 static uint32_t boots;
 
-enum { PG_HOME, PG_FX, PG_EDIT, PG_INS };
+enum { PG_HOME, PG_FX, PG_EDIT, PG_INS, PG_GLO };
 #define FX_TAP 250u
 #define FX_CLEAR NFX
 #define FX_ALL NT
 static struct {
     char msg[40];
     uint32_t msg_until, keys, btn, frame, fx_lat[NT], fx_held, fx_before, fx_t[NFX];
-    uint8_t page, fx_to, ed, ins, dirty;
+    uint8_t page, fx_to, ed, ins, glo_cur, dirty;
 } ui;
 
 void app_say(const char *a, const char *b)
@@ -140,6 +140,10 @@ static void fx_keys(uint32_t keys)
     fx_send();
 }
 
+static const char *const ELNAME[NS] = {"AIR", "FIRE", "EARTH", "WATER"};
+static uint32_t glo_peak, glo_dmax, glo_dsum, glo_dn, glo_davg, glo_t, glo_hn;
+static uint8_t glo_hist[80];
+
 static void page(int p)
 {
     if (ui.page == PG_FX && p != PG_FX) { ui.fx_held = 0; fx_send(); }
@@ -153,6 +157,7 @@ static void input(void)
     if (down >> B_EDIT & 1u) page(ui.page == PG_EDIT ? PG_HOME : PG_EDIT);
     if (down >> B_HOME & 1u) page(PG_HOME);
     if (down >> B_SEL & 1u) page(ui.page == PG_INS ? PG_HOME : PG_INS);
+    if (down >> B_GLO & 1u) { if (ui.page == PG_GLO) page(PG_HOME); else { page(PG_GLO); glo_peak = 0; glo_dmax = 0; } }
     if (down >> B_PLAY & 1u) {
         playing = !playing;
         if (playing) { slot_left = 0.0f; started = 0; }
@@ -177,7 +182,8 @@ static void input(void)
     int e;
     for (int i = 0; i < 4; i++) {
         if (!(e = plat_enc(EN_K1 + i))) continue;
-        if (ui.page == PG_FX) {
+        if (ui.page == PG_GLO) { if (i == 0) { dbg_off ^= (uint8_t)(1u << ui.glo_cur); glo_peak = 0; glo_dmax = 0; } }
+        else if (ui.page == PG_FX) {
             for (int t = 0; t < NT; t++) if (ui.fx_to == t || ui.fx_to == FX_ALL) fx_am[t][i] = (uint8_t)clamp((int32_t)fx_am[t][i] + 2 * e, 0, 100);
         } else if (ui.page == PG_EDIT) rvp[ui.ed][i] = (uint8_t)clamp((int32_t)rvp[ui.ed][i] + 2 * e, 0, 100);
         else if (ui.page == PG_INS) lang.ins[ui.ins][i] = (uint8_t)clamp((int32_t)lang.ins[ui.ins][i] + 2 * e, 0, 100);
@@ -186,11 +192,13 @@ static void input(void)
         else if (i == 2) knob(&lang.ascendit, e);
         else {
             lang.renovat = (uint8_t)clamp((int32_t)lang.renovat + (e > 0 ? 1 : -1), 0, 4);
-            app_say("PRESTIGE", lang.renovat ? HNAME[lang.renovat - 1] : "AUTO");
+            lang.holder = lang.renovat ? (uint8_t)(lang.renovat - 1) : (uint8_t)((lang.slot / (uint32_t)SEASON_SLOTS) % NS);   /* the bar answers at once; the mood follows slowly */
+            if (lang.renovat) app_say(HNAME[lang.renovat - 1], "LEADS"); else app_say("MOODS", "SHIFT");
         }
     }
     if ((e = plat_enc(EN_SELECT))) {
         if (ui.page == PG_FX) { ui.fx_to = (uint8_t)((ui.fx_to + NT + 1 + (e > 0 ? 1 : -1)) % (NT + 1)); fx_send(); }
+        else if (ui.page == PG_GLO) ui.glo_cur = (uint8_t)((ui.glo_cur + 6 + (e > 0 ? 1 : 5)) % 6);
         else if (ui.page == PG_INS) ui.ins = (uint8_t)((ui.ins + NS + (e > 0 ? 1 : -1)) % NS);
         else if (ui.page == PG_EDIT) ui.ed = (uint8_t)((ui.ed + NS + 1 + (e > 0 ? 1 : -1)) % (NS + 1));
         else speed = (uint8_t)clamp((int32_t)speed + e * 2, 0, 100);
@@ -209,6 +217,7 @@ static void input(void)
 #define DIM    RGB(60, 70, 66)
 #define BAR    RGB(31, 42, 38)
 #define RUST   RGB(200, 96, 60)
+#define SPALE  RGB(120, 190, 150)
 static const uint16_t SCOL[NS] = {RGB(229, 154, 171), RGB(214, 210, 154), RGB(108, 192, 184), RGB(201, 184, 232)};
 
 #define CX 120
@@ -385,12 +394,25 @@ static void small_l(int x, int cy, const char *s, uint16_t c, float sc)
     for (const char *p = s; *p; p++) { char t[2] = {*p, 0}; tot += (float)tw(t) * sc + 1.0f; }
     small_c(x + (int)(tot * 0.5f), cy, s, c, sc);
 }
+
 static void paint_home(void)
 {
     char t[64];
     uint32_t now = plat_ms();
+    {                                                      /* a faint glow of the ruling humour's colour spreading from the diamond */
+        int dom = 0; for (int q = 1; q < NS; q++) if (lang.mood[q] > lang.mood[dom]) dom = q;
+        for (int k = 1; k <= 7; k++) {
+            float a = (float)(2 * CELL + 4 * k), cx = CX, cy = CY;
+            uint16_t c = mixc(GROUND, SCOL[dom], (int)(lang.mood[dom] * (170.0f - 22.0f * (float)k)));
+            aline(cx - a, cy, cx, cy - a, c); aline(cx, cy - a, cx + a, cy, c); aline(cx + a, cy, cx, cy + a, c); aline(cx, cy + a, cx - a, cy, c);
+        }
+    }
     spaced(8, 3, "BABEL", INK, 2);
-    spaced(234 - spaced_w(MNAME[lang.mode], 1), 3, MNAME[lang.mode], SOFT, 1);
+    {   float sc = 0.78f; int w = 0;                       /* the mode's name, small and flush right so that it keeps clear of SANGUINE */
+        for (const char *q = MNAME[lang.mode]; *q; q++) { char t[2] = {*q, 0}; w += (int)((float)tw(t) * sc + 1.0f); }
+        int dom = 0; for (int q = 1; q < NS; q++) if (lang.mood[q] > lang.mood[dom]) dom = q;
+        small_l(236 - w, 9, MNAME[lang.mode], mixc(SOFT, SCOL[dom], (int)(lang.mood[dom] * 230.0f)), sc);
+    }
     if (frozen) spaced(160, 3, "FROZEN", RUST, 1);
 
     static const int CXS[NS] = {0, -CELL, 0, CELL}, CYS[NS] = {-CELL, 0, CELL, 0};
@@ -409,6 +431,7 @@ static void paint_home(void)
         if (a) edge = mixc(edge, col, a);
         rhombus(x, y, CELL - 1, mixc(GROUND, col, 12 + (int)(lang.mood[i] * 96.0f) + (vu[i] > 0.4f ? 12 : 0)), edge);
         small_c(x, y + 9, SNAME[i], col, 0.7f);
+        small_c(x, y + 19, ELNAME[i], mixc(mixc(GROUND, col, 70), col, (int)(lang.mood[i] * 150.0f)), 0.58f);
         int w = 0;
         char sy[NSYL][3];
         for (int k = 0; k < NSYL; k++) { syllable(&p->s[k], sy[k]); w += tw(sy[k]) + (k < NSYL - 1 ? 5 : 0); }
@@ -431,16 +454,17 @@ static void paint_home(void)
         txt(x, y, &FONT_XS, sy2, mixc(SCOL[glow_from], INK, (int)(e * 256.0f)));
     }
     uint16_t nc[NS];
-    for (int i = 0; i < NS; i++) nc[i] = lang.sp[i].muted ? DIM : mixc(SOFT, SCOL[i], 70 + (int)(lang.mood[i] * 186.0f));
+    for (int i = 0; i < NS; i++) nc[i] = lang.sp[i].muted ? DIM : mixc(mixc(GROUND, SOFT, 170), mixc(INK, SCOL[i], 90), (int)(lang.mood[i] * 256.0f));
     for (int i = 0; i < NS; i++) {                        /* upright letters, drawn straight so that they stay sharp */
         const char *h = HNAME[i];
-        if (i == S_PIANO) spaced_c(CX, CY - 2 * CELL - 17, h, nc[i], 2);
-        else if (i == S_SUB) spaced_c(CX, CY + 2 * CELL + 3, h, nc[i], 2);
-        else {
+        if (i == S_PIANO || i == S_SUB) {
+            int y = i == S_PIANO ? CY - 2 * CELL - 15 : CY + 2 * CELL + 3;
+            spaced_c(CX, y + 0, h, nc[i], i == S_PIANO ? 1 : 2);
+        } else {
             int n = 0, pitch = 11;
             while (h[n]) n++;
-            int y = CY - n * pitch / 2;
-            for (int k = 0; k < n; k++) { char t[2] = {h[k], 0}; txt((i == S_DRONE ? 12 : 228) - tw(t) / 2, y + k * pitch, &FONT_XS, t, nc[i]); }
+            int y = CY - n * pitch / 2, x0 = i == S_DRONE ? 12 : 228;
+            for (int k = 0; k < n; k++) { char t[2] = {h[k], 0}; txt(x0 - tw(t) / 2, y + k * pitch, &FONT_XS, t, nc[i]); }
         }
     }
 
@@ -455,7 +479,7 @@ static void paint_home(void)
         if (k < 3) box(x, 211, kv[k] * 46 / 100, 3, INK);
         else for (int j = 0; j < NS; j++) box(x + j * 12, 211, 11, 3, j == lang.holder ? SCOL[j] : mixc(GROUND, SCOL[j], 60));
     }
-    for (int k = 0; k < 4; k++) { static const int BX2[4] = {8, 64, 120, 178}; small_c(BX2[k] + 23, 222, KD[k], SOFT, 0.72f); }
+    for (int k = 0; k < 4; k++) { static const int BX2[4] = {8, 64, 120, 178}; small_c(BX2[k] + 23, 222, k == 3 ? (lang.renovat ? "one leads" : "moods shift") : KD[k], SOFT, 0.72f); }
     if (ui.msg_until > now) { t[0] = 0; cat(t, ui.msg); } else event_text(t);
     spaced_c(120, 229, t, SOFT, 0);
 }
@@ -529,9 +553,11 @@ static void paint_edit(void)
     spaced_c(120, 224, "SELECT: VOICE OR ROOM", DIM, 1);
 }
 
+
 static void paint_ins(void)
 {
-    static const char *const IK[NS][4] = {{"LEVEL", "TONE", "TALK", "EAR"}, {"LEVEL", "TONE", "TALK", "EAR"}, {"LEVEL", "TONE", "TALK", "EAR"}, {"LEVEL", "TONE", "TALK", "EAR"}};
+    static const char *const IK[4] = {"LEVEL", "TONE", "TALK", "EAR"};
+    static const char *const IC[4] = {"how loud it talks", "how bright it sounds", "how often it speaks", "how readily it learns"};
     int n = ui.ins;
     uint16_t col = SCOL[n];
     spaced(8, 3, "INSTRUMENTS", INK, 2);
@@ -541,14 +567,73 @@ static void paint_ins(void)
         else { box(x, 34, 54, 2, BAR); spaced_c(x + 27, 22, SNAME[i], SOFT, 1); }
     }
     for (int i = 0; i < 4; i++) {
-        int y = 42 + 28 * i, v = lang.ins[n][i];
+        int v = lang.ins[n][i];
         char s[12]; num(s, (uint32_t)v);
-        spaced(8, y, IK[n][i], SOFT, 1);
-        txt(232 - tw(s), y, &FONT_XS, s, INK);
-        box(8, y + 17, 224, 3, BAR);
-        box(8, y + 17, v * 224 / 100, 3, col);
+        int y = 42 + 45 * i;                               /* a card for each; the caption sits under the bar */
+        box(6, y, 228, 41, mixc(GROUND, col, 14));
+        spaced(12, y + 4, IK[i], INK, 1); txt(226 - tw(s), y + 4, &FONT_XS, s, INK);
+        box(12, y + 21, 216, 3, BAR); box(12, y + 21, v * 216 / 100, 3, col);
+        small_l(12, y + 33, IC[i], SOFT, 0.72f);
     }
-    spaced_c(120, 224, "SELECT: INSTRUMENT", DIM, 1);
+}
+
+/* GLO: what is worth watching. The load (now, peak, the last 16 seconds), the xruns, how long a screen takes to draw,
+ * blocks that can be switched off to see what each costs, and the state of the language */
+static void glo_sample(uint32_t now)
+{
+    if (now - glo_t < 200u) return;
+    glo_t = now;
+    uint32_t c = plat_cpu_pct();
+    if (c > glo_peak) glo_peak = c;
+    glo_hist[glo_hn % 80u] = (uint8_t)(c > 100 ? 100 : c); glo_hn++;
+}
+
+static int words_apart(void)                              /* 0..100: how different the four words are */
+{
+    int d = 0;
+    for (int q = 0; q < NSYL; q++) for (int a = 0; a < NS; a++) for (int b = a + 1; b < NS; b++)
+        d += lang.sp[a].s[q].c != lang.sp[b].s[q].c || lang.sp[a].s[q].v != lang.sp[b].s[q].v;
+    return d * 100 / (NSYL * 6);
+}
+
+static void paint_glo(void)
+{
+    static const char *const BN[6] = {"PIANO", "DRONE", "SUB", "PAD", "FX", "REVERB"};
+    char t[20]; uint32_t c = plat_cpu_pct();
+    txt(8, 2, &FONT_B, "GLO", INK);
+    spaced(60, 6, "LOAD", SOFT, 1);
+    num(t, c); cat(t, "%");
+    txt(8, 24, &FONT_B, t, c > 85 ? RUST : c > 60 ? INK : SPALE);
+    spaced(8, 46, "CPU", SOFT, 1);
+    for (int i = 0; i < 80; i++) {                         /* the strip, oldest on the left */
+        if (glo_hn < 80u && (uint32_t)i >= glo_hn) break;
+        uint32_t k = glo_hn < 80u ? (uint32_t)i : (glo_hn + (uint32_t)i) % 80u;
+        int h = glo_hist[k] * 36 / 100;
+        box(76 + i * 2, 62 - h, 2, h + 1, glo_hist[k] > 85 ? RUST : SCOL[S_SUB]);
+    }
+    box(76, 25, 160, 1, DIM);                               /* 100% */
+    for (int i = 0; i < 6; i++) {                           /* the blocks that can be switched off */
+        int x = 8 + (i / 3) * 118, y = 74 + (i % 3) * 12, off = dbg_off >> i & 1;
+        spaced(x + 6, y, BN[i], i == ui.glo_cur ? INK : SOFT, 1);
+        spaced(x + 70, y, off ? "OFF" : "ON", off ? RUST : SPALE, 1);
+        if (i == ui.glo_cur) box(x, y + 4, 3, 3, INK);
+    }
+    box(8, 112, 224, 1, BAR);
+    spaced(8, 118, "PEAK", SOFT, 1); num(t, glo_peak); cat(t, "%"); txt(8, 128, &FONT_B, t, INK);
+    spaced(62, 118, "XRUNS", SOFT, 1); num(t, plat_xruns()); txt(62, 128, &FONT_B, t, plat_xruns() ? RUST : INK);
+    spaced(118, 118, "DRAW MS", SOFT, 1); num(t, glo_davg / 10u); cat(t, "."); { char u[4]; num(u, glo_davg % 10u); cat(t, u); } txt(118, 128, &FONT_B, t, INK);
+    spaced(198, 118, "MAX", SOFT, 1); num(t, glo_dmax / 10u); txt(198, 128, &FONT_B, t, INK);
+    box(8, 152, 224, 1, BAR);
+    spaced(8, 158, "STEP", SOFT, 1); num(t, (uint32_t)(slot_len * 10.0f + 0.5f) / 10u); cat(t, "."); { char u[4]; num(u, (uint32_t)(slot_len * 10.0f + 0.5f) % 10u); cat(t, u); } cat(t, " S"); txt(8, 168, &FONT_XS, t, INK);
+    spaced(66, 158, "MODE", SOFT, 1); txt(66, 168, &FONT_XS, MNAME[lang.mode], INK);
+    spaced(150, 158, "WORDS", SOFT, 1); num(t, (uint32_t)words_apart()); cat(t, "%"); txt(150, 168, &FONT_XS, t, INK);
+    spaced(8, 188, "HUMOURS", SOFT, 1);
+    for (int i = 0; i < NS; i++) {
+        int x = 8 + i * 57, v = (int)(lang.mood[i] * 100.0f + 0.5f);
+        box(x, 202, 50, 3, BAR); box(x, 202, v / 2, 3, SCOL[i]);
+        num(t, (uint32_t)v); txt(x, 208, &FONT_XS, t, i == lang.holder ? INK : SOFT);
+    }
+    spaced_c(120, 226, "SELECT: BLOCK   K1: ON/OFF", DIM, 1);
 }
 
 static void draw(void)
@@ -556,7 +641,7 @@ static void draw(void)
     for (int b = 0; b < 2; b++) {
         cv_begin(240, 120, GROUND);
         band_o = -120 * b;
-        if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else if (ui.page == PG_INS) paint_ins(); else paint_home();
+        if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else if (ui.page == PG_INS) paint_ins(); else if (ui.page == PG_GLO) paint_glo(); else paint_home();
         cv_blit(0, 120u * (uint32_t)b);
     }
 }
@@ -572,10 +657,17 @@ void app_frame(void)
     if (event.kind >= EV_LEARN && event.kind <= EV_SAME && event.at != glow_at) { glow_at = event.at; glow_ms = plat_ms(); glow_from = event.from; glow_to = event.to; glow_pos = event.pos; glow_c = event.c; glow_v = event.v; }
     {   /* the screen is slow ambient: 10 pictures a second, 25 while a syllable is crossing or something was just said */
         uint32_t now = plat_ms(), gap = (glow_at != 0xFFFFFFFFu && now - glow_ms < 1100u) || ui.msg_until > now ? 40u : 100u;
-        if (now - last_draw >= gap) { last_draw = now; draw(); }
+        if (ui.page == PG_GLO) glo_sample(now);
+        if (now - last_draw >= gap) {
+            last_draw = now;
+            uint32_t t0 = plat_ticks24(); draw();
+            uint32_t us10 = (plat_ticks24() - t0) / (PLAT_TICKS_PER_US * 100u);       /* in tenths of a millisecond */
+            if (us10 > glo_dmax) glo_dmax = us10;
+            glo_dsum += us10; if (++glo_dn >= 16u) { glo_davg = glo_dsum / glo_dn; glo_dsum = glo_dn = 0; }
+        }
     }
     for (int i = 0; i < NS; i++) vu[i] *= 0.9f;
-    uint32_t lit = 0, bl = (frozen ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (ui.page == PG_FX ? 1u << B_FX : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u) | (ui.page == PG_INS ? 1u << B_SEL : 0u);
+    uint32_t lit = 0, bl = (frozen ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (ui.page == PG_FX ? 1u << B_FX : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u) | (ui.page == PG_INS ? 1u << B_SEL : 0u) | (ui.page == PG_GLO ? 1u << B_GLO : 0u);
     for (int i = 0; i < NT; i++) if (ui.fx_lat[i]) bl |= 1u << B_FX;
     if (ui.page == PG_FX) lit = fx_shown() | (fx_shown() ? 1u << FX_CLEAR : 0u);
     else if (ui.page == PG_HOME) for (int k = 0; k < NS; k++) if (vu[k] > 0.4f) lit |= 1u << WHITE[k];
