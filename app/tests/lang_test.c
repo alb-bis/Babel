@@ -40,8 +40,8 @@ int main(void)
         for (int w = 0; w < NS; w++) for (int p = 0; p < NSYL; p++) {
             const syl_t *y = &g.sp[w].s[p];
             int okc = 0, okv = 0;
-            for (int i = 0; i < 3; i++) okc |= DIA_C[w][i] == y->c;
-            for (int i = 0; i < 2; i++) okv |= DIA_V[w][i] == y->v;
+            for (int i = 0; i < 6; i++) okc |= DIA_C[w][i] == y->c;
+            for (int i = 0; i < 3; i++) okv |= DIA_V[w][i] == y->v;
             CHECK(okc && okv, "dialect of %s broken at birth", SNAME[w]);
             h = h * 131 + y->c * 7 + y->v * 3 + y->deg;
         }

@@ -55,8 +55,8 @@ static float blep(float ph, float dt)
 static float saw(float ph, float dt) { return 2.0f * ph - 1.0f - blep(ph, dt); }
 
 /* how a consonant strikes a note: the level it starts from in the slot (a hard one speaks again), and how long the swell takes */
-static const float C_FLOOR[NCONS] = {0.60f, 0.50f, 0.40f, 0.10f, 0.05f, 0.35f};
-static const float C_ATT[NCONS] = {0.45f, 0.25f, 0.12f, 0.012f, 0.006f, 0.30f};      /* seconds */
+static const float C_FLOOR[NCONS] = {0.60f, 0.50f, 0.40f, 0.35f, 0.40f, 0.38f, 0.35f, 0.35f, 0.20f, 0.15f, 0.12f, 0.10f, 0.10f, 0.05f};   /* m n l r v z f s b d g p t k */
+static const float C_ATT[NCONS] = {0.45f, 0.25f, 0.12f, 0.10f, 0.20f, 0.18f, 0.22f, 0.30f, 0.04f, 0.025f, 0.018f, 0.014f, 0.012f, 0.006f};      /* seconds */
 typedef struct { float e, k; } senv_t;
 static void senv_hit(senv_t *s, int c, float len) { s->e = C_FLOOR[c]; s->k = 1.0f / (C_ATT[c] * len * SR + 1.0f); }
 static float senv_next(senv_t *s) { s->e += (1.0f - s->e) * s->k; return s->e; }

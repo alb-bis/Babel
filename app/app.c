@@ -4,7 +4,7 @@
 #include "engine.h"
 #include "jost.h"
 
-#define SAVE_MAGIC 0x42424C36u           /* "BBL6" */
+#define SAVE_MAGIC 0x42424C37u           /* "BBL6" */
 typedef struct {
     uint32_t magic;
     uint8_t speed, pad[3];
@@ -25,7 +25,8 @@ static struct {
     uint8_t page, fx_to, ed, ins, env, glo_cur, dirty;
 } ui;
 
-static uint32_t intro_t0; static uint8_t intro_on = 1;   /* the intro plays once, from power-on, until a key is touched */
+static uint32_t intro_last, intro_acc; static uint8_t intro_on = 1;
+#define INTRO_SKIP() do { if (intro_acc > 1500u) intro_on = 0; } while (0)   /* a key held at power-on does not cut it short; knobs do not stop it at all (an unsteady pot at boot did) */   /* the intro plays once, from power-on, until a key is touched */
 static uint32_t env_ms; static uint8_t env_k = 0xFF;      /* ENV: the card whose knob was just turned explains itself for a while */
 static uint32_t k4_ms, pre_ms; static uint8_t k4_h = 0xFF, pre_h = 0xFF;      /* the humour that K4 just chose: its tile lights up */
 
@@ -157,7 +158,7 @@ static void page(int p)
 static void input(void)
 {
     uint32_t btn = plat_buttons(), keys = plat_keys(), down = btn & ~ui.btn, kdown = keys & ~ui.keys;
-    if (down | kdown) intro_on = 0;
+    if (down | kdown) INTRO_SKIP();
     if (down >> B_FX & 1u) page(ui.page == PG_FX ? PG_HOME : PG_FX);
     if (down >> B_EDIT & 1u) page(ui.page == PG_EDIT ? PG_HOME : PG_EDIT);
     if (down >> B_HOME & 1u) { if (ui.page == PG_HOME) { reset_req = make_seed(); app_say("A NEW WORLD", ""); } else page(PG_HOME); }   /* from another page it only goes back; a second press on HOME starts a new world */
@@ -187,7 +188,6 @@ static void input(void)
     int e;
     for (int i = 0; i < 4; i++) {
         if (!(e = plat_enc(EN_K1 + i))) continue;
-        intro_on = 0;
         if (ui.page == PG_GLO) { if (i == 0) { dbg_off ^= (uint16_t)(1u << ui.glo_cur); glo_peak = 0; glo_dmax = 0; } }
         else if (ui.page == PG_FX) {
             for (int t = 0; t < NT; t++) if (ui.fx_to == t || ui.fx_to == FX_ALL) fx_am[t][i] = (uint8_t)clamp((int32_t)fx_am[t][i] + 2 * e, 0, 100);
@@ -199,7 +199,7 @@ static void input(void)
         else if (i == 2) { knob(&lang.ascendit, e); app_say("VOWELS OPEN UP", ""); }
         else {
             lang.renovat = (uint8_t)clamp((int32_t)lang.renovat + (e > 0 ? 1 : -1), 0, 4);
-            lang.holder = lang.renovat ? (uint8_t)(lang.renovat - 1) : (uint8_t)((lang.slot / (uint32_t)SEASON_SLOTS) % NS);   /* the bar answers at once; the mood follows slowly */
+            lang.holder = lang.renovat ? (uint8_t)(lang.renovat - 1) : (uint8_t)((lang.slot / (uint32_t)SEASON_SLOTS + lang.hoff) % NS);   /* the bar answers at once; the mood follows slowly */
             if (lang.mood[lang.holder] < 0.4f) lang.mood[lang.holder] = 0.4f;   /* the tile lights up, and its vividness grows on from there */
             k4_h = lang.holder; k4_ms = plat_ms();
             if (lang.renovat) app_say(HNAME[lang.renovat - 1], "LEADS"); else app_say("MOODS", "SHIFT");
@@ -445,7 +445,7 @@ static void paint_home(void)
     for (int i = 0; i < NS; i++) {
         const speaker_t *p = &lang.sp[i];
         int x = CX + CXS[i], y = CY + CYS[i];
-        uint16_t col = p->muted ? DIM : SCOL[i], edge = mixc(GROUND, col, 90 + (vu[i] > 0.4f ? 120 : 0));
+        uint16_t col = p->muted ? DIM : SCOL[i], edge = mixc(mixc(GROUND, col, 190 + (vu[i] > 0.4f ? 66 : 0)), INK, p->muted ? 0 : 40);   /* a firm outline on the paper */
         int a = 0;
         if (glow_at != 0xFFFFFFFFu) {                                           /* the teacher's border lights, then the listener's */
             uint32_t ag = now - glow_ms;
@@ -455,7 +455,7 @@ static void paint_home(void)
         }
         if (i == k4_h && now - k4_ms < 1600u) { int f = (int)(256u - (now - k4_ms) * 256u / 1600u); if (f > a) a = f; }
         if (a) edge = mixc(edge, glow_kind == EV_KEEP && i == glow_to && glow_at != 0xFFFFFFFFu ? RUST : col, a);
-        rhombus(x, y, CELL - 1, mixc(GROUND, col, 12 + (int)(lang.mood[i] * 96.0f) + (vu[i] > 0.4f ? 12 : 0)), edge);
+        rhombus(x, y, CELL - 1, mixc(GROUND, col, 22 + (int)(lang.mood[i] * 96.0f) + (vu[i] > 0.4f ? 12 : 0)), edge);
         txt(x - tw(SNAME[i]) / 2, y - 17, &FONT_XS, SNAME[i], col);
         txt(x - tw(ELNAME[i]) / 2, y + 8, &FONT_XS, ELNAME[i], mixc(mixc(GROUND, col, 70), col, (int)(lang.mood[i] * 150.0f)));
         int w = 0;
@@ -711,7 +711,14 @@ static void paint_glo(void)
 static int ramp(uint32_t t, uint32_t a, uint32_t b) { return t <= a ? 0 : t >= b ? 256 : (int)((t - a) * 256u / (b - a)); }          /* 0..256 between a and b */
 static int ease(int k) { return k * k * (768 - 2 * k) >> 16; }                                                                   /* smoothstep of 0..256 */
 
-static int intro_t(void) { if (!intro_on) return -1; uint32_t t = plat_ms() - intro_t0; if (t >= INTRO_END) { intro_on = 0; first_talk = 1; return -1; } return (int)t; }
+static int intro_t(void)     /* the intro's own clock: it counts the time of the frames it was drawn in (a stall or a jump of the platform's clock, as in the browser emulator's start, does not eat it) */
+{
+    if (!intro_on) return -1;
+    uint32_t now = plat_ms(), d = intro_last ? now - intro_last : 0u; intro_last = now;
+    intro_acc += d > 100u ? 100u : d;
+    if (intro_acc >= INTRO_END) { intro_on = 0; first_talk = 1; return -1; }
+    return (int)intro_acc;
+}
 
 /* the dimming of the home under the intro: all, until the contour starts to draw in */
 static int intro_home_fade(int t) { return t < 0 ? 0 : 256 - ease(ramp((uint32_t)t, 5600u, 8000u)); }
@@ -788,7 +795,6 @@ void app_ui_init(void) { lcd_fill(0, 0, 240, 240, GROUND); }
 
 void app_frame(void)
 {
-    if (!intro_t0) intro_t0 = plat_ms() | 1u;
     input();
     if (event.kind >= EV_LEARN && event.kind <= EV_SAME && event.at != glow_at) { glow_at = event.at; glow_ms = plat_ms(); glow_from = event.from; glow_to = event.to; glow_pos = event.pos; glow_c = event.c; glow_v = event.v; glow_kind = event.kind; }
     {   /* the screen is slow ambient: 10 pictures a second, 25 while a syllable is crossing or something was just said */

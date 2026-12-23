@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.5.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.5.1.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -18,7 +18,7 @@ load there is unknown.
 | PAD | Water | Phlegmatic | cold and wet |
 
 Each voice is a speaker with a **word** of three syllables. A consonant shapes the attack of the note, a vowel its
-colour, and the syllable carries a degree of a shared mode (D). Each voice is born with a dialect of its own, and a
+colour, and the syllable carries a degree of a shared mode (D). Fourteen consonants (m n l r v z f s b d g p t k, from the softest attack to the hardest: nasals and liquids, fricatives, voiced and voiceless stops) and five vowels (u o a e i, dark to bright) make the sounds. Each voice is born with a dialect of its own (the piano's liquids and soft taps, the drone's hard and hissing consonants, the sub's nasals and round stops, the pad's flowing ones; three vowels each), and a
 **different set of words at every start** (the seed comes from chip counters, the pot and a count of starts).
 
 A step lasts about 8 s (4 to 16 s with SELECT); every one or two steps one voice is the teacher and another listens. The listener may **learn** a syllable, **keep** its own,
@@ -85,6 +85,8 @@ When a voice speaks, the syllable travels across the wheel and the listener may 
 **The intro.** At power-on the diamond of the home stands alone, with BABEL and "from language to music" inside it, and the lines that show a humour has ruled for long are lit round it, passing from the colour of one instrument to the next. After a few seconds the lines draw in to the diamond's frame, the home comes up, and a syllable moves at once. The music is the home's and never waits for it; touching any key or knob skips the intro.
 
 **Visits to the neighbouring mode.** Four in ten coinages send the whole ensemble to the neighbouring mode (darker or brighter, by the humour that coined) for 45 seconds, then back; the mode's name at the top of the home follows. The humour opposite the dominant coins twice as often as it would otherwise. As the language grows more complex, the piano's chords are rolled less and less, and at the top they sound together.
+
+**Who rules in AUTO.** The wheel of humours turns every 19 steps (about two and a half minutes at the default speed) and now starts at a humour of each world's own, not always the piano; when another humour rules it opens most of the words, so the teaching follows the prestige. The intro keeps its own clock (it counts only the time of the frames it was drawn in, so a stall or a jump of the platform clock at start cannot eat it), ignores keys for its first second and a half and knobs altogether, so that a key held or an unsteady pot at power-on cannot cut it short; any key afterwards skips it.
 
 **Paper.** The screens are no longer black: a warm paper ground with dark ink, and the four humours' colours deepened to read on it (pink, ochre, teal and violet). The intro's lines and the halo of a long-ruling humour are lit stronger so that they show on the light ground.
 

@@ -13,7 +13,7 @@
 #endif
 
 enum { S_PIANO, S_DRONE, S_SUB, S_PAD, NS };            /* the order of the seasons: sanguine, choleric, melancholic, phlegmatic */
-enum { C_M, C_N, C_L, C_T, C_K, C_S, NCONS };           /* from the softest attack to the noisiest */
+enum { C_M, C_N, C_L, C_R, C_V, C_Z, C_F, C_S, C_B, C_D, C_G, C_P, C_T, C_K, NCONS };   /* nasals and liquids, then fricatives, then voiced and voiceless stops: from the softest attack to the hardest */
 enum { V_U, V_O, V_A, V_E, V_I, NVOW };                 /* from dark to bright: a shift moves one place */
 enum { M_LYDIAN, M_IONIAN, M_MIXOLYDIAN, M_DORIAN, M_AEOLIAN, M_PHRYGIAN, NMODE };   /* bright to dark: each differs by one note from the next */
 #define NSYL 3
@@ -28,6 +28,7 @@ typedef struct {
     uint8_t ins[NS][4];                                  /* per voice: LEVEL, TONE, TALK, EAR (0..100) */
     uint8_t env[NS][4];                                  /* per voice: ONSET, CODA, STRESS, CADENCE (0..100) */
     uint32_t slot, rnd, held;
+    uint8_t hoff;                                        /* AUTO's wheel starts at a humour of the world's own, not always the piano */
     uint8_t hroot;                                       /* the harmony's own root, a scale degree 0..6 that all four voices move by: the chords go somewhere even when the words stand still */
     float visit;                                         /* seconds left of a visit to the neighbouring mode (a coinage starts one); vdir 1: darker, 2: brighter */
     uint8_t vdir;
@@ -37,7 +38,7 @@ typedef struct {
 enum { EV_NONE, EV_LEARN, EV_KEEP, EV_SAME, EV_COIN, EV_MODE, EV_QUIET };
 typedef struct { uint8_t kind, from, to, pos, c, v, mis, mode; uint32_t at; } event_t;
 
-static const char CONS_CH[NCONS] = {'m', 'n', 'l', 't', 'k', 's'};
+static const char CONS_CH[NCONS] = {'m', 'n', 'l', 'r', 'v', 'z', 'f', 's', 'b', 'd', 'g', 'p', 't', 'k'};
 static const char VOW_CH[NVOW] = {'u', 'o', 'a', 'e', 'i'};
 static const char *const SNAME[NS] = {"PIANO", "DRONE", "SUB", "PAD"};
 static const char *const ENAME[NS] = {"AIR", "FIRE", "EARTH", "WATER"};
@@ -46,8 +47,8 @@ static const char *const MNAME[NMODE] = {"LYDIAN", "IONIAN", "MIXOLYDIAN", "DORI
 static const uint8_t HOT[NS] = {1, 1, 0, 0}, WET[NS] = {1, 0, 0, 1};
 
 /* each voice's dialect: the sounds it is born with */
-static const uint8_t DIA_C[NS][3] = {{C_L, C_M, C_L}, {C_K, C_S, C_T}, {C_M, C_N, C_L}, {C_M, C_N, C_M}};
-static const uint8_t DIA_V[NS][2] = {{V_A, V_I}, {V_E, V_I}, {V_U, V_O}, {V_A, V_O}};
+static const uint8_t DIA_C[NS][6] = {{C_L, C_M, C_R, C_D, C_V, C_L}, {C_K, C_S, C_T, C_P, C_F, C_Z}, {C_M, C_N, C_L, C_B, C_G, C_M}, {C_M, C_N, C_V, C_Z, C_R, C_M}};   /* each humour's consonants: the piano's liquids and soft taps, the drone's hard and hissing ones, the sub's nasals and round stops, the pad's flowing ones */
+static const uint8_t DIA_V[NS][3] = {{V_A, V_I, V_E}, {V_E, V_I, V_A}, {V_U, V_O, V_A}, {V_A, V_O, V_U}};
 
 static const uint8_t MODE_ST[NMODE][7] = {{0, 2, 4, 6, 7, 9, 11}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 4, 5, 7, 9, 10},
                                           {0, 2, 3, 5, 7, 9, 10}, {0, 2, 3, 5, 7, 8, 10}, {0, 1, 3, 5, 7, 8, 10}};
@@ -199,11 +200,11 @@ static void lang_reset(lang_t *g, uint32_t seed)
     g->solve = keep[0]; g->coagula = keep[1]; g->ascendit = keep[2]; g->renovat = keep[3]; g->base_mode = keep[4];
     g->rnd = seed ? seed : 0x9E3779B9u;
     for (int i = 0; i < 8; i++) lr_next(g);
-    g->hroot = 0; hroot_g = 0; g->visit = 0.0f; g->vdir = 0; g->mode = g->base_mode; g->cx = lang_cx_start; pn_level = g->cx < 0.2f ? 0 : g->cx < 0.4f ? 1 : g->cx < 0.7f ? 2 : 3;
+    g->hoff = (uint8_t)lr_n(g, NS); g->hroot = 0; hroot_g = 0; g->visit = 0.0f; g->vdir = 0; g->mode = g->base_mode; g->cx = lang_cx_start; pn_level = g->cx < 0.2f ? 0 : g->cx < 0.4f ? 1 : g->cx < 0.7f ? 2 : 3;
     for (int w = 0; w < NS; w++)
         for (int p = 0; p < NSYL; p++) {
             syl_t *y = &g->sp[w].s[p];
-            y->c = DIA_C[w][lr_n(g, 3)]; y->v = DIA_V[w][lr_n(g, 2)]; y->org = (uint8_t)w;
+            y->c = DIA_C[w][lr_n(g, 6)]; y->v = DIA_V[w][lr_n(g, 3)]; y->org = (uint8_t)w;
             y->deg = (uint8_t)ALLOW[w][lr_n(g, ALLOW_N[w])];
         }
     repair_all(g, g->mode);
@@ -260,6 +261,9 @@ static void lang_talk(lang_t *g, int t, event_t *ev)
     repair_all(g, g->mode);
 }
 
+#ifndef LEAD_OPEN
+#define LEAD_OPEN 0.65f
+#endif
 static const int SEASON_SLOTS = 19;                      /* a humour holds the prestige for this many slots in AUTO: one turn of the wheel, four minutes at 4 s */
 
 /* once a slot: the prestige, the mood, a conversation, a coined word, and, at the end of a word, a step of the mode */
@@ -271,7 +275,7 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
     int pos = (int)(g->slot % NSYL);
     g->slot++;
     if (g->visit > 0.0f) { g->visit -= slot_s; if (g->visit <= 0.0f) { g->visit = 0.0f; repair_all(g, g->mode); } }       /* the visit ends: back to the home mode */
-    if (g->renovat == 0) g->holder = (uint8_t)((g->slot / (uint32_t)SEASON_SLOTS) % NS);
+    if (g->renovat == 0) g->holder = (uint8_t)((g->slot / (uint32_t)SEASON_SLOTS + g->hoff) % NS);
     else g->holder = (uint8_t)(g->renovat - 1);
     for (int i = 0; i < NS; i++) {                       /* the humour that holds the prestige thickens; the others thin */
         float tau = i == g->holder ? 80.0f : 55.0f, k = slot_s / tau;
@@ -280,13 +284,13 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
     }
     float S = g->solve * 0.01f;
     int p = (pos + 1) % NSYL;                            /* the slot about to sound */
-    if (p == 0 && !g->sp[S_PIANO].muted && lr_f(g) < 0.6f + 0.4f * g->coagula * 0.01f) lang_talk(g, S_PIANO, ev);   /* the piano opens each of its words by teaching a neighbour one of its syllables */
+    if (p == 0 && !g->sp[S_PIANO].muted && lr_f(g) < 0.6f + 0.4f * g->coagula * 0.01f) lang_talk(g, g->holder != S_PIANO && !g->sp[g->holder].muted && lr_f(g) < LEAD_OPEN ? g->holder : S_PIANO, ev);   /* the piano opens each of its words by teaching a neighbour one of its syllables; when another humour rules, that one opens most of them */
     else if (lr_f(g) > 0.45f + 0.5f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
     else lang_talk(g, -1, ev);
     {   int h = lr_n(g, NS);                              /* a voice coins a syllable of its own; the one with the prestige never stops changing */
         if (!g->sp[h].muted && !g->sp[h].fixed && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f) + (h == g->holder ? 0.4f : h == OPP[g->holder] ? 0.24f : 0.0f)) {
             int q = lr_n(g, NSYL); syl_t *y = &g->sp[h].s[q];
-            if (lr_n(g, 2)) y->c = DIA_C[h][lr_n(g, 3)]; else y->v = DIA_V[h][lr_n(g, 2)];
+            if (lr_n(g, 2)) y->c = DIA_C[h][lr_n(g, 6)]; else y->v = DIA_V[h][lr_n(g, 3)];
             y->org = (uint8_t)h; y->bor = HOT[h] ? 2 : 1; if (lr_f(g) < VISIT_P) { g->vdir = y->bor; g->visit = VISIT_SECS; }                 /* a coinage borrows its colour from a neighbouring mode: brighter from the hot humours, darker from the cold */
             repair_all(g, g->mode);
             if (ev && ev->kind != EV_LEARN) { ev->kind = EV_COIN; ev->from = ev->to = (uint8_t)h; ev->pos = (uint8_t)q; ev->c = y->c; ev->v = y->v; }
