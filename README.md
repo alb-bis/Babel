@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.4.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.4.1.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -102,7 +102,7 @@ python3 base/tools/build.py app --host          # the host simulator
 
 GPL-3.0-only (see `LICENSE`). Built on [fm1-base](https://github.com/charlesvestal/fm1-base).
 
-- Piano: a note of the Kawai grand from the Versilian Community Sample Library (CC0), cleaned of noise; and a Rhodes note (`app/pn_rhodes.h`, from a sample pack found online, licence still to be verified before any public release).
+- Piano: a note of the Kawai grand from the Versilian Community Sample Library (CC0), cleaned of noise; and a Rhodes note (`app/pn_rhodes.h`): the first note of ["Spooky - Rhodes Piano"](https://freesound.org/people/mrzombieuk/sounds/717601/) by mrzombieuk (Freesound, CC0), cut and resampled.
 - FX page and the echo and room: from [Sunnn](https://github.com/alb-bis/Sunnn) (`app/fx.h`, `app/echo.h`, MPL-2.0), which took them from Submerged and MemCard.
 - Drone: new code, inspired by the CHOIR, PARTIALS and BREATH voices of
   [frasil](https://github.com/styvesgoupil/frasil) by styvesgoupil (MPL-2.0). No code is copied from it.
