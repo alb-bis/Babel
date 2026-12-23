@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.5.1.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.6.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -42,11 +42,13 @@ time, so the harmony is always close to what came before.
 | SELECT | Speed (length of a step, 4 to 16 s) |
 | SEL | The instruments page (below) |
 | ENV | The pronunciation page (below) |
+| ARP | The singing page (below); pressed again on the page it goes round off, BABBLE, CHANT |
 | GLO | Diagnostics: CPU load with a history, peak, xruns, draw time, switches to turn each block off, including the drone's saws, sines and noise (SELECT picks it, K1 toggles), the number of drone layers sounding, step length, mode, how different the words are, the four humours |
 | ALGORITHM | Colour of the modes: turns the four humours' modes together (Lydian to Phrygian) |
 | FX | The FX page (below) |
 | EDIT | The room (below) |
-| HOME | Back to the wheel; pressed again on HOME, a new world with new words |
+| HOME | Back to the wheel |
+| SEQ | The tower of Babel, swaying in the wind, with a line of old verse ("There was once a tower, and then there was none. Press SEQ to scatter its tongues."); pressed again, the tower and its words fade out and the home slowly fades in with a new world and new words |
 | White keys 1-4 | That voice speaks now |
 | Black keys 1-4 | Mute |
 | PLAY | Start and stop |
@@ -63,7 +65,7 @@ The **EDIT** page is the room, a plate reverb: for each voice SEND, TONE, PRE (p
 WIDTH and RETURN (SELECT chooses the voice or ROOM). The melancholic and phlegmatic moods lengthen the room.
 
 The **SEL** page shows one instrument at a time (SELECT picks it): LEVEL, TONE (a low-pass for that voice), TALK (the voice's timbre)
-and EAR (how readily it listens and learns). TALK is the voice's timbre: PIANO switches from the grand (spoken) to the Rhodes (sung); DRONE goes from rough saws to pure sines, SUB from round to gritty, PAD from soft to glassy.
+and EAR (how readily it listens and learns). TALK is the voice's timbre: PIANO switches from the grand (spoken) to the Rhodes (sung); DRONE goes from pure sines to rough saws, SUB from round to gritty, PAD from soft to glassy.
 
 The prestige changes in AUTO about every two and a half minutes, and a humour takes one to two minutes to take over. The bar answers
 as soon as K4 is turned; the sound follows slowly.
@@ -85,6 +87,8 @@ When a voice speaks, the syllable travels across the wheel and the listener may 
 **The intro.** At power-on the diamond of the home stands alone, with BABEL and "from language to music" inside it, and the lines that show a humour has ruled for long are lit round it, passing from the colour of one instrument to the next. After a few seconds the lines draw in to the diamond's frame, the home comes up, and a syllable moves at once. The music is the home's and never waits for it; touching any key or knob skips the intro.
 
 **Visits to the neighbouring mode.** Four in ten coinages send the whole ensemble to the neighbouring mode (darker or brighter, by the humour that coined) for 45 seconds, then back; the mode's name at the top of the home follows. The humour opposite the dominant coins twice as often as it would otherwise. As the language grows more complex, the piano's chords are rolled less and less, and at the top they sound together.
+
+**Singing.** ARP opens the SINGING page, where the piano stops playing its word as a figure or a chord and sings it, syllable after syllable, over the whole slot. BABBLE sings the syllables out of order, like a child trying out sounds; CHANT sings them in order, like a litany. The screen draws the chord's notes as rows and the steps of the slot as columns, scrolling past the step just sung. PACE is how fast the syllables tumble, RANGE how far the voice reaches (one to three octaves), GROWTH how much a growing language quickens the flow. Black key on the piano mutes it as ever.
 
 **Who rules in AUTO.** The wheel of humours turns every 19 steps (about two and a half minutes at the default speed) and now starts at a humour of each world's own, not always the piano; when another humour rules it opens most of the words, so the teaching follows the prestige. The intro keeps its own clock (it counts only the time of the frames it was drawn in, so a stall or a jump of the platform clock at start cannot eat it), ignores keys for its first second and a half and knobs altogether, so that a key held or an unsteady pot at power-on cannot cut it short; any key afterwards skips it.
 

@@ -4,7 +4,7 @@
 #include "engine.h"
 #include "jost.h"
 
-#define SAVE_MAGIC 0x42424C37u           /* "BBL6" */
+#define SAVE_MAGIC 0x42424C38u           /* "BBL8" */
 typedef struct {
     uint32_t magic;
     uint8_t speed, pad[3];
@@ -15,7 +15,7 @@ typedef struct {
 static save_t save;
 static uint32_t boots;
 
-enum { PG_HOME, PG_FX, PG_EDIT, PG_INS, PG_GLO, PG_ENV };
+enum { PG_HOME, PG_FX, PG_EDIT, PG_INS, PG_GLO, PG_ENV, PG_SING, PG_TOWER };
 #define FX_TAP 250u
 #define FX_CLEAR NFX
 #define FX_ALL NT
@@ -25,6 +25,7 @@ static struct {
     uint8_t page, fx_to, ed, ins, env, glo_cur, dirty;
 } ui;
 
+static uint32_t tw_out, home_in;                         /* the tower fading out after the second SEQ, then the home fading in */
 static uint32_t intro_last, intro_acc; static uint8_t intro_on = 1;
 #define INTRO_SKIP() do { if (intro_acc > 1500u) intro_on = 0; } while (0)   /* a key held at power-on does not cut it short; knobs do not stop it at all (an unsteady pot at boot did) */   /* the intro plays once, from power-on, until a key is touched */
 static uint32_t env_ms; static uint8_t env_k = 0xFF;      /* ENV: the card whose knob was just turned explains itself for a while */
@@ -152,6 +153,7 @@ static uint8_t glo_hist[80];
 static void page(int p)
 {
     if (ui.page == PG_FX && p != PG_FX) { ui.fx_held = 0; fx_send(); }
+    if (p != PG_TOWER) tw_out = 0;
     ui.page = (uint8_t)p;
 }
 
@@ -161,9 +163,11 @@ static void input(void)
     if (down | kdown) INTRO_SKIP();
     if (down >> B_FX & 1u) page(ui.page == PG_FX ? PG_HOME : PG_FX);
     if (down >> B_EDIT & 1u) page(ui.page == PG_EDIT ? PG_HOME : PG_EDIT);
-    if (down >> B_HOME & 1u) { if (ui.page == PG_HOME) { reset_req = make_seed(); app_say("A NEW WORLD", ""); } else page(PG_HOME); }   /* from another page it only goes back; a second press on HOME starts a new world */
+    if (down >> B_HOME & 1u) page(PG_HOME);
+    if (down >> B_SEQ & 1u) { if (ui.page != PG_TOWER) page(PG_TOWER); else if (!tw_out) tw_out = plat_ms() | 1u; }   /* SEQ shows the tower and asks; pressed again the tower and its words fade, and the languages are scattered: a new world, with new words, fading in */
     if (down >> B_SEL & 1u) page(ui.page == PG_INS ? PG_HOME : PG_INS);
     if (down >> B_ENV & 1u) page(ui.page == PG_ENV ? PG_HOME : PG_ENV);
+    if (down >> B_ARP & 1u) { if (ui.page != PG_SING) page(PG_SING); else lang.arp[0] = (uint8_t)((lang.arp[0] + 1) % 3); }   /* ARP opens SINGING; pressed there it goes round: off, babble, chant */
     if (down >> B_GLO & 1u) { if (ui.page == PG_GLO) page(PG_HOME); else { page(PG_GLO); glo_peak = 0; glo_dmax = 0; } }
     if (down >> B_PLAY & 1u) {
         playing = !playing;
@@ -192,6 +196,7 @@ static void input(void)
         else if (ui.page == PG_FX) {
             for (int t = 0; t < NT; t++) if (ui.fx_to == t || ui.fx_to == FX_ALL) fx_am[t][i] = (uint8_t)clamp((int32_t)fx_am[t][i] + 2 * e, 0, 100);
         } else if (ui.page == PG_EDIT) rvp[ui.ed][i] = (uint8_t)clamp((int32_t)rvp[ui.ed][i] + 2 * e, 0, 100);
+        else if (ui.page == PG_SING) { if (i < 3) lang.arp[i + 1] = (uint8_t)clamp((int32_t)lang.arp[i + 1] + 2 * e, 0, 100); }
         else if (ui.page == PG_ENV) { lang.env[ui.env][i] = (uint8_t)clamp((int32_t)lang.env[ui.env][i] + 2 * e, 0, 100); env_k = (uint8_t)i; env_ms = plat_ms(); }
         else if (ui.page == PG_INS) lang.ins[ui.ins][i] = ui.ins == S_PIANO && i == 2 ? (uint8_t)(e > 0 ? 100 : 0) : (uint8_t)clamp((int32_t)lang.ins[ui.ins][i] + 2 * e, 0, 100);   /* the piano's TALK is a switch: grand or Rhodes */
         else if (i == 0) { knob(&lang.solve, e); app_say("WORDS DRIFT AND CHANGE", ""); }
@@ -202,7 +207,7 @@ static void input(void)
             lang.holder = lang.renovat ? (uint8_t)(lang.renovat - 1) : (uint8_t)((lang.slot / (uint32_t)SEASON_SLOTS + lang.hoff) % NS);   /* the bar answers at once; the mood follows slowly */
             if (lang.mood[lang.holder] < 0.4f) lang.mood[lang.holder] = 0.4f;   /* the tile lights up, and its vividness grows on from there */
             k4_h = lang.holder; k4_ms = plat_ms();
-            if (lang.renovat) app_say(HNAME[lang.renovat - 1], "LEADS"); else app_say("MOODS", "SHIFT");
+            if (lang.renovat) app_say(ELNAME[lang.renovat - 1], "LEADS"); else app_say("MOODS", "SHIFT");
         }
     }
     if ((e = plat_enc(EN_SELECT))) {
@@ -504,7 +509,7 @@ static void paint_home(void)
     if (pre_h < NS && now - pre_ms < 2000u) {                            /* the humour that PRESET just chose, named for a moment */
         uint32_t ag = now - pre_ms;
         int al = ag < 1400u ? 256 : (int)(256u - (ag - 1400u) * 256u / 600u);
-        spaced_c(120, 3, HNAME[pre_h], mixc(GROUND, mixc(INK, SCOL[pre_h], 110), al), 1);
+        spaced_c(120, 3, ELNAME[pre_h], mixc(GROUND, mixc(INK, SCOL[pre_h], 110), al), 1);
     }
 
     static const char *const KN[4] = {"LABITUR", "LOQUERE", "APERI", "REGE"};
@@ -582,15 +587,19 @@ static void paint_edit(void)
         if (i == n) { box(x, 20, 42, 16, mixc(GROUND, c, 200)); spaced_c(x + 21, 22, TO[i], GROUND, 1); }
         else { box(x, 34, 42, 2, BAR); spaced_c(x + 21, 22, TO[i], SOFT, 1); }
     }
+    static const char *const EC[2][4] = {{"HOW FAR THE WORD CARRIES", "HOW MUFFLED ITS ECHO SOUNDS", "THE SILENCE BEFORE THE ANSWER", "WHERE IN THE HALL IT SPEAKS FROM"},
+                                         {"HOW BIG THE HALL IS", "HOW SOFT THE WALLS ARE", "HOW WIDE THE HALL STRETCHES", "HOW LOUD THE HALL ANSWERS"}};
     for (int i = 0; i < 4; i++) {
-        int y = 42 + 28 * i, v = rvp[n][i];
+        int y = 42 + 45 * i, v = rvp[n][i];
         char s[12]; num(s, (uint32_t)v);
-        spaced(8, y, EK[n == NS][i], SOFT, 1);
-        txt(232 - tw(s), y, &FONT_XS, s, INK);
-        box(8, y + 17, 224, 3, BAR);
-        box(8, y + 17, v * 224 / 100, 3, col);
+        box(6, y, 228, 41, mixc(GROUND, col, 14));
+        spaced(12, y + 4, EK[n == NS][i], INK, 1);
+        txt(226 - tw(s), y + 4, &FONT_XS, s, INK);
+        box(12, y + 21, 216, 3, BAR);
+        box(12, y + 21, v * 216 / 100, 3, col);
+        txt(12, y + 28, &FONT_XS, EC[n == NS][i], SOFT);
     }
-    spaced_c(120, 224, "SELECT: VOICE OR ROOM", DIM, 1);
+    spaced_c(120, 227, "SELECT: VOICE OR ROOM", DIM, 1);
 }
 
 
@@ -598,7 +607,7 @@ static void paint_ins(void)
 {
     static const char *const IK[4] = {"LEVEL", "TONE", "TALK", "EAR"};
     static const char *const IC[4] = {"HOW LOUD IT SOUNDS", "HOW BRIGHT IT SOUNDS", "", "HOW READILY IT LEARNS"};
-    static const char *const TC[NS] = {"", "ROUGH SAWS TO PURE SINES", "ROUND TO GRITTY", "SOFT TO GLASSY"};   /* what TALK does to each voice's sound */
+    static const char *const TC[NS] = {"", "PURE SINES TO ROUGH SAWS", "ROUND TO GRITTY", "SOFT TO GLASSY"};   /* what TALK does to each voice's sound */
     int n = ui.ins;
     uint16_t col = SCOL[n];
     spaced(8, 3, "INSTRUMENTS", INK, 2);
@@ -639,6 +648,104 @@ static void paint_env(void)
         spaced(12, y + 4, EK[i], INK, 1); txt(226 - tw(s), y + 4, &FONT_XS, s, INK);
         box(12, y + 21, 216, 3, BAR); box(12, y + 21, v * 216 / 100, 3, col);
         txt(12, y + 28, &FONT_XS, EC[i], SOFT);
+    }
+}
+
+/* SINGING: the piano sings its word. Rows are the notes of the chord (over one to three octaves), columns are the steps of the slot, scrolling past the step just sung */
+static void paint_sing(void)
+{
+    static const char *const MN[3] = {"OFF", "BABBLE", "CHANT"};
+    static const char *const SK[3] = {"PACE", "RANGE", "GROWTH"};
+    static const char *const SC[3] = {"HOW FAST THE SYLLABLES TUMBLE", "HOW FAR THE VOICE REACHES", "GROWING WORDS QUICKEN THE FLOW"};
+    uint16_t col = SCOL[S_PIANO];
+    spaced(8, 3, "SINGING", INK, 2);
+    int x = 232;
+    for (int m = 2; m >= 0; m--) {                                              /* the three states, the current one lit */
+        int w = tw(MN[m]) + 8; x -= w;
+        if (m == lang.arp[0]) { box(x, 2, w, 14, mixc(GROUND, col, 200)); txt(x + 4, 4, &FONT_XS, MN[m], GROUND); }
+        else txt(x + 4, 4, &FONT_XS, MN[m], SOFT);
+        x -= 3;
+    }
+    box(8, 20, 224, 1, BAR);
+    int n = sing_n, len = sing_len < 2 ? 2 : sing_len, cur = sing_cur;
+    for (int r = 0; r < len; r++) box(30, 94 - r * 62 / (len - 1), 202, 1, mixc(GROUND, col, 30));     /* a hairline for every note of the chord */
+    if (n > 0 && lang.arp[0]) {
+        int s0 = cur < 0 ? 0 : cur - 9;
+        for (int c = 0; c < 16; c++) {
+            int k = s0 + c; if (k < 0 || k >= n) continue;
+            int px = 34 + c * 13, py = 94 - sing_row[k] * 62 / (len - 1);
+            if (k == cur) { box(px - 4, py - 4, 9, 9, col); box(px - 2, py - 2, 5, 5, GROUND); box(px - 1, py - 1, 3, 3, col); }
+            else if (k < cur || cur < 0) box(px - 2, py - 2, 5, 5, mixc(GROUND, col, k < cur ? 140 : 90));
+            else box(px - 2, py - 2, 5, 5, mixc(GROUND, col, 60));
+        }
+    } else txt(34, 56, &FONT_XS, lang.arp[0] ? "..." : "THE PIANO SPEAKS ITS WORD", SOFT);
+    for (int i = 0; i < 3; i++) {
+        int v = lang.arp[i + 1];
+        char s[12]; num(s, (uint32_t)v);
+        int y = 106 + 45 * i;
+        box(6, y, 228, 41, mixc(GROUND, col, 14));
+        spaced(12, y + 4, SK[i], INK, 1); txt(226 - tw(s), y + 4, &FONT_XS, s, INK);
+        box(12, y + 21, 216, 3, BAR); box(12, y + 21, v * 216 / 100, 3, col);
+        txt(12, y + 28, &FONT_XS, SC[i], SOFT);
+    }
+}
+
+/* TOWER: the tower of Babel, still being built, swaying a little at the top; and the question. SEQ again confounds the languages */
+static void paint_tower(void)
+{
+    static const char *const L[] = {"THERE WAS ONCE A", "TOWER, AND THEN", "THERE WAS NONE.", "", "", "SCATTER ITS", "TONGUES."};
+    uint32_t now = plat_ms();
+    float w = fm_sin_turns((float)(now % 4200u) * (1.0f / 4200.0f)) + 0.4f * fm_sin_turns((float)(now % 1700u) * (1.0f / 1700.0f));   /* the wind, in gusts */
+    const int CXT = 60, BASE = 212, TH = 20, NTR = 7;
+    uint16_t ink = mixc(GROUND, INK, 200), soft = mixc(GROUND, INK, 70), tint = mixc(GROUND, INK, 14), shade = mixc(GROUND, INK, 44), sun = mixc(GROUND, RUST, 80);
+    spaced(8, 3, "THE TOWER", INK, 2);
+    box(8, 20, 224, 1, BAR);
+    {   int r = 30, sx = 78, sy = 104;                                            /* a flat sun behind the tower */
+        for (int dy = -r; dy <= r; dy++) { int h = (int)fm_sqrtf((float)(r * r - dy * dy)); box(sx - h, sy + dy, 2 * h + 1, 1, sun); }
+    }
+    for (int b = 0; b < 3; b++) {                                                 /* three birds drifting across */
+        float bx = 14.0f + (float)((now / 70u + (uint32_t)b * 31u) % 96u), by = 38.0f + 9.0f * (float)b + 2.0f * fm_sin_turns((float)((now + (uint32_t)b * 700u) % 3000u) * (1.0f / 3000.0f));
+        float fl = ((now / 220u + (uint32_t)b) & 1u) ? 2.0f : -1.0f;
+        aline(bx - 4.0f, by + fl, bx, by + 1.5f, ink); aline(bx, by + 1.5f, bx + 4.0f, by + fl, ink);
+    }
+    for (int tr = 0; tr < NTR; tr++) {
+        int hw = 44 - 6 * tr, top = tr == NTR - 1 ? 8 : TH;
+        int yb = BASE - tr * TH, yt = yb - top;
+        float hb = (float)(BASE - yb) / (float)(NTR * TH), ht = (float)(BASE - yt) / (float)(NTR * TH);
+        float ob = w * hb * hb * 4.6f, ot = w * ht * ht * 4.6f;
+        for (int r = 0; r < top; r++) {                                           /* the wall: a pale tint, its right third in shade, the walls leaning with the wind */
+            float f = (float)r / (float)top, o = ob + (ot - ob) * f;
+            int x0 = CXT + (int)(o + (o < 0 ? -0.5f : 0.5f)) - hw, y = yb - 1 - r;
+            box(x0, y, 2 * hw + 1, 1, tint);
+            if (r % 3 == 0) box(x0 + hw + hw / 2, y, hw / 2 + 1, 1, shade);
+        }
+        float xlb = (float)(CXT - hw) + ob, xrb = (float)(CXT + hw) + ob, xlt = (float)(CXT - hw) + ot, xrt = (float)(CXT + hw) + ot;
+        aline(xlb, (float)yb, xlt, (float)yt, ink); aline(xrb, (float)yb, xrt, (float)yt, ink);
+        aline(xlt - 2.0f, (float)yt, xrt + 2.0f, (float)yt, ink);
+        if (tr < NTR - 1) {
+            if (tr & 1) aline(xrb - 2.0f, (float)yb - 1.0f, xlt + 2.0f, (float)yt + 1.0f, soft); else aline(xlb + 2.0f, (float)yb - 1.0f, xrt - 2.0f, (float)yt + 1.0f, soft);   /* the spiral ramp */
+            if (hw >= 20) for (int k = -1; k <= 1; k++) {                           /* arches */
+                int ax = CXT + (int)(ob + 0.5f) + k * (hw / 2) - 2, ay = yb - 10;
+                box(ax, ay + 2, 5, 7, soft); box(ax + 1, ay, 3, 2, soft);
+            }
+        }
+    }
+    {   int ty = BASE - (NTR - 1) * TH - 8; float o = w * ((float)(BASE - ty) / (float)(NTR * TH)) * ((float)(BASE - ty) / (float)(NTR * TH)) * 4.6f;
+        float px = (float)CXT - 5.0f + o, px2 = (float)CXT + 5.0f + o;           /* scaffolding of poles, and a beam with a rope and a basket of bricks */
+        aline(px, (float)ty, px + 1.0f, (float)ty - 18.0f, ink); aline(px2, (float)ty, px2 + 1.0f, (float)ty - 18.0f, ink);
+        aline(px, (float)ty - 6.0f, px2, (float)ty - 6.0f, soft); aline(px, (float)ty - 12.0f, px2, (float)ty - 12.0f, soft);
+        aline(px + 1.0f, (float)ty - 18.0f, px2 + 20.0f + 0.7f * o, (float)ty - 20.0f, ink);
+        float bx = px2 + 20.0f + 0.7f * o + w * 3.0f;
+        aline(px2 + 20.0f + 0.7f * o, (float)ty - 20.0f, bx, (float)ty - 6.0f, soft);
+        box((int)bx - 3, ty - 6, 7, 5, RUST);
+    }
+    box(8, BASE, 104, 1, ink);
+    for (int d = 0; d < 5; d++) box(14 + d * 22, BASE + 4 + (d & 1) * 3, 10, 1, soft);
+    for (int i = 0; i < 7; i++) if (L[i][0] || i == 4) {
+        uint16_t c = INK;
+        if (i == 4) { txt(116, 78 + 15 * i, &FONT_XS, "PRESS", SOFT); txt(116 + tw("PRESS "), 78 + 15 * i, &FONT_XS, "SEQ", RUST); txt(116 + tw("PRESS SEQ "), 78 + 15 * i, &FONT_XS, "TO", SOFT); continue; }
+        if (i >= 4) c = SOFT;
+        txt(116, 78 + 15 * i, &FONT_XS, L[i], c);
     }
 }
 
@@ -776,12 +883,24 @@ static void paint_intro(int t)
 
 static void draw(void)
 {
+    int tk = 0;
+    {   uint32_t now = plat_ms();
+        if (tw_out) {
+            uint32_t t = now - tw_out;
+            if (t >= 1400u) { tw_out = 0; reset_req = make_seed(); page(PG_HOME); app_say("A NEW WORLD", ""); home_in = now | 1u; tk = 256; }
+            else tk = ease(ramp(t, 0u, 1400u));
+        }
+        if (!tw_out && home_in) {
+            uint32_t t = now - home_in;
+            if (t >= 2200u) home_in = 0; else tk = 256 - ease(ramp(t, 0u, 2200u));
+        }
+    }
     int it = ui.page == PG_HOME ? intro_t() : -1;
     for (int b = 0; b < 2; b++) {
         cv_begin(240, 120, GROUND);
         band_o = -120 * b;
-        fade_k = it >= 0 ? intro_home_fade(it) : 0;
-        if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else if (ui.page == PG_INS) paint_ins(); else if (ui.page == PG_ENV) paint_env(); else if (ui.page == PG_GLO) paint_glo(); else paint_home();
+        fade_k = it >= 0 ? intro_home_fade(it) : tk;
+        if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else if (ui.page == PG_INS) paint_ins(); else if (ui.page == PG_ENV) paint_env(); else if (ui.page == PG_SING) paint_sing(); else if (ui.page == PG_TOWER) paint_tower(); else if (ui.page == PG_GLO) paint_glo(); else paint_home();
         fade_k = 0;
         if (it >= 0) paint_intro(it);
         cv_blit(0, 120u * (uint32_t)b);
@@ -798,7 +917,7 @@ void app_frame(void)
     input();
     if (event.kind >= EV_LEARN && event.kind <= EV_SAME && event.at != glow_at) { glow_at = event.at; glow_ms = plat_ms(); glow_from = event.from; glow_to = event.to; glow_pos = event.pos; glow_c = event.c; glow_v = event.v; glow_kind = event.kind; }
     {   /* the screen is slow ambient: 10 pictures a second, 25 while a syllable is crossing or something was just said */
-        uint32_t now = plat_ms(), gap = (glow_at != 0xFFFFFFFFu && now - glow_ms < 1600u) || ui.msg_until > now || now - pre_ms < 2000u || intro_on ? 40u : 100u;
+        uint32_t now = plat_ms(), gap = (glow_at != 0xFFFFFFFFu && now - glow_ms < 1600u) || ui.msg_until > now || now - pre_ms < 2000u || intro_on || ui.page == PG_TOWER || home_in ? 40u : 100u;
         if (ui.page == PG_GLO) glo_sample(now);
         if (now - last_draw >= gap) {
             last_draw = now;
@@ -809,7 +928,7 @@ void app_frame(void)
         }
     }
     for (int i = 0; i < NS; i++) vu[i] *= 0.9f;
-    uint32_t lit = 0, bl = (frozen ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (ui.page == PG_FX ? 1u << B_FX : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u) | (ui.page == PG_INS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u) | (ui.page == PG_GLO ? 1u << B_GLO : 0u);
+    uint32_t lit = 0, bl = (frozen ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (ui.page == PG_FX ? 1u << B_FX : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u) | (ui.page == PG_INS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u) | (ui.page == PG_SING || lang.arp[0] ? 1u << B_ARP : 0u) | (ui.page == PG_TOWER ? 1u << B_SEQ : 0u) | (ui.page == PG_GLO ? 1u << B_GLO : 0u);
     for (int i = 0; i < NT; i++) if (ui.fx_lat[i]) bl |= 1u << B_FX;
     if (ui.page == PG_FX) lit = fx_shown() | (fx_shown() ? 1u << FX_CLEAR : 0u);
     else if (ui.page == PG_HOME) for (int k = 0; k < NS; k++) if (vu[k] > 0.4f) lit |= 1u << WHITE[k];

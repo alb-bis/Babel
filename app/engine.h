@@ -15,7 +15,7 @@
 
 #define SR 22050.0f
 
-static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN,
+static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN, .arp = {0, 60, 50, 50},
     .ins = {{50, 100, 0, 50}, {50, 100, 50, 50}, {50, 100, 0, 50}, {50, 100, 50, 50}},
     .env = {{50, 50, 0, 0}, {50, 50, 0, 0}, {50, 50, 0, 0}, {50, 50, 0, 0}}};   /* ENV: ONSET, CODA, STRESS, CADENCE. TALK: the grand, saws and sines in balance, round, a moderate shimmer */
 static event_t event;
@@ -138,7 +138,10 @@ static float pad_next(void)
 /* ---- PIANO: a few notes at a time, each its own place in the stereo field */
 #define PN_V 6
 static struct { float pos, step, vel, pl, pr; uint32_t age; float att; uint8_t on, snd; } pn[PN_V];   /* snd: 0 the grand, 1 the Rhodes */
-static struct { int32_t wait; float note, vel; uint8_t pend; } pq[4];
+#define PQN 40                                            /* the most syllables the piano can sing in one slot */
+static struct { int32_t wait; float note, vel; uint8_t pend, row; } pq[PQN];
+static volatile int8_t sing_cur = -1;                      /* SINGING page: the step just sung, the steps of the slot, how many rows the chord has, each step's row */
+static volatile uint8_t sing_n, sing_len, sing_row[PQN];
 static svf_t pn_lpl, pn_lpr;
 static float pn_ck = 1.0f;                                  /* CODA: how long the piano's notes trail off */
 static void piano_hit(float midi, float vel, int side)
@@ -152,8 +155,8 @@ static void piano_hit(float midi, float vel, int side)
 static void piano_next(float *l, float *r)
 {
     float a = 0.0f, b = 0.0f;
-    for (int q = 0; q < 4; q++)
-        if (pq[q].pend && --pq[q].wait <= 0) { pq[q].pend = 0; piano_hit(pq[q].note, pq[q].vel, q & 1); }
+    for (int q = 0; q < PQN; q++)
+        if (pq[q].pend && --pq[q].wait <= 0) { pq[q].pend = 0; if (sing_n) sing_cur = (int8_t)q; piano_hit(pq[q].note, pq[q].vel, q & 1); }
     for (int i = 0; i < PN_V; i++) {
         if (!pn[i].on) continue;
         int p = (int)pn[i].pos;
@@ -220,9 +223,9 @@ static float dron_next(int v, float *out_l, float *out_r)
     if (dbg_off & 64u) ch *= 1.0f;
     if (!(d->n++ & 15u)) {
         float ce = fm_clampf(dn_cut * cutm, 0.0f, 1.0f), hc = 1.0f + 39.0f * ce * ce;
-        d->dxs = ((float)lang.ins[S_DRONE][2] - 50.0f) * 0.02f;
+        d->dxs = (50.0f - (float)lang.ins[S_DRONE][2]) * 0.02f;
         d->ff = svf_f(fm_clampf(d->f * hc, 60.0f, 9000.0f)); d->bf[0] = svf_f(d->f * 4.0f); d->bf[1] = svf_f(d->f * 6.02f); d->bf[2] = svf_f(d->f * 9.96f); }   /* the breath's resonances at half the rate: twice the step */
-    float dx = d->dxs;                           /* TALK: from rough saws (-1) to pure sines (+1) */
+    float dx = d->dxs;                           /* TALK: from rough saws (-1 at the right) to pure sines (+1 at the left) */
     ch = svf_lp(&d->lp[0], ch, d->ff, 1.2f) * 0.20f * (1.0f - 0.8f * dx);
     if (!(d->n & 4095u)) {
         for (int k = 0; k < DN_P; k++) {
@@ -291,7 +294,7 @@ static void engine_release(void)
     for (int k = 0; k < 4; k++) pd.gt[k] = 0.0f;
     for (int v = 0; v < 4; v++) dn[v].gt = 0.0f;
     dn_ft[0] = dn_ft[1] = 0.0f;
-    for (int q = 0; q < 4; q++) pq[q].pend = 0;
+    for (int q = 0; q < PQN; q++) pq[q].pend = 0;
     dn_rel = 4.0f;
 }
 
@@ -302,7 +305,7 @@ static void engine_silence(void)
     for (int k = 0; k < 4; k++) { pd.gt[k] = 0.0f; pd.g[k] = 0.0f; }
     for (int v = 0; v < 4; v++) { dn[v].gt = 0.0f; dn[v].g = 0.0f; } dn_ft[0] = dn_ft[1] = 0.0f;
     for (int i = 0; i < PN_V; i++) pn[i].on = 0;
-    for (int q = 0; q < 4; q++) pq[q].pend = 0;
+    for (int q = 0; q < PQN; q++) pq[q].pend = 0;
     fx_clear();
 }
 
@@ -370,6 +373,27 @@ static void snd_piano(void)
             {{0, 1, 2, 3}, {0, 0, 1, 2}, {1, 0, 2, 1}, {0, 2, 1, 3}, {0, 1, 1, 2}},
             {{0, 1, 2, 3}, {0, 2, 1, 3}, {3, 2, 1, 0}, {0, 1, 2, 1}, {1, 2, 3, 2}}};
         static const float SWG[5] = {0.3f, 0.2f, 0.35f, 0.0f, 0.3f};
+        if (lang.arp[0]) {                                    /* SINGING: the word is not played as a figure or a chord but sung, syllable after syllable, over the whole slot */
+            for (int q = 0; q < PQN; q++) pq[q].pend = 0;
+            int octs = lang.arp[2] < 34 ? 1 : lang.arp[2] < 67 ? 2 : 3, len = n * octs;
+            float steps = 10.0f * fm_exp2f((float)lang.arp[1] * 0.02f) * (1.0f + (float)lang.arp[3] * 0.01f * lang.cx);     /* PACE, quickened as the language grows */
+            int S = (int)fm_clampf(steps, 4.0f, (float)PQN);
+            float gap = slot_len / (float)S;
+            int prev = -1;
+            sing_n = (uint8_t)S; sing_len = (uint8_t)len; sing_cur = -1;
+            for (int k = 0; k < S; k++) {
+                int ix;
+                if (lang.arp[0] == 1) { ix = lr_n(&lang, len); if (ix == prev) ix = (ix + 1) % len; }     /* BABBLE: out of order */
+                else ix = k % len;                                                                         /* CHANT: in order */
+                prev = ix;
+                float nt = (float)notes[ix % n] + 12.0f * (float)(ix / n); if (nt > 96.0f) nt -= 12.0f;
+                pq[k].note = nt; pq[k].row = (uint8_t)ix; sing_row[k] = (uint8_t)ix;
+                pq[k].vel = fm_clampf((k % 4 == 0 ? 0.62f : 0.42f) * (0.75f + 0.25f * pn_vel) * stress_g(S_PIANO, pos), 0.1f, 1.0f);
+                pq[k].wait = (int32_t)(1 + (float)k * gap * SR); pq[k].pend = 1;
+            }
+            vu[S_PIANO] = 1.0f; return;
+        }
+        sing_n = 0;
         if (pn_level >= 2) {                                 /* a rolled chord: the notes together, a hair apart, the low ones a little louder; the more complex the language, the closer together */
             float roll_s = 0.06f * fm_clampf(1.0f - lang.cx / 0.95f, 0.0f, 1.0f);
             for (int q = 0; q < 4; q++) {
