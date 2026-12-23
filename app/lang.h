@@ -228,7 +228,7 @@ static void lang_talk(lang_t *g, int t, event_t *ev)
     syl_t src = g->sp[t].s[q], *dst = &g->sp[l].s[q];
     if (ev) { ev->from = (uint8_t)t; ev->to = (uint8_t)l; ev->pos = (uint8_t)q; ev->at = g->slot; ev->c = src.c; ev->v = src.v; }
     if (!nd) { if (ev) ev->kind = EV_SAME; return; }
-    float keep = (1.0f - S) * (HOT[l] ? 0.3f : 1.0f) * 0.75f;
+    float keep = (1.0f - S) * (HOT[l] ? 0.3f : 1.0f) * 0.5f;
     if (lr_f(g) < keep) { if (ev) ev->kind = EV_KEEP; return; }
     syl_t n = src;
     n.deg = (uint8_t)near_allowed(l, src.deg);
@@ -256,10 +256,11 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
     }
     float S = g->solve * 0.01f;
     int p = (pos + 1) % NSYL;                            /* the slot about to sound */
-    if (lr_f(g) > 0.5f - 0.4f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
+    if (p == 0 && !g->sp[S_PIANO].muted && lr_f(g) < 0.6f + 0.4f * g->coagula * 0.01f) lang_talk(g, S_PIANO, ev);   /* the piano opens each of its words by teaching a neighbour one of its syllables */
+    else if (lr_f(g) > 0.45f + 0.5f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
     else lang_talk(g, -1, ev);
     {   int h = lr_n(g, NS);                              /* a voice coins a syllable of its own; the one with the prestige never stops changing */
-        if (!g->sp[h].muted && !g->sp[h].fixed && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f) + (h == g->holder ? 0.25f : h == OPP[g->holder] ? 0.12f : 0.0f)) {
+        if (!g->sp[h].muted && !g->sp[h].fixed && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f) + (h == g->holder ? 0.4f : h == OPP[g->holder] ? 0.12f : 0.0f)) {
             int q = lr_n(g, NSYL); syl_t *y = &g->sp[h].s[q];
             if (lr_n(g, 2)) y->c = DIA_C[h][lr_n(g, 3)]; else y->v = DIA_V[h][lr_n(g, 2)];
             y->org = (uint8_t)h; y->bor = HOT[h] ? 2 : 1;                 /* a coinage borrows its colour from a neighbouring mode: brighter from the hot humours, darker from the cold */
@@ -284,7 +285,7 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
         }
     }
     {   /* the language's complexity: a coined syllable adds to it, a learned one levels it, and it erodes slowly; the piano's chords follow it */
-        g->cx += (ev->kind == EV_COIN ? 0.20f : 0.0f) - (ev->kind == EV_LEARN ? 0.07f : 0.0f) - 0.02f * slot_s / 60.0f;
+        g->cx += (ev->kind == EV_COIN ? 0.20f : 0.0f) - (ev->kind == EV_LEARN ? 0.02f : 0.0f) - 0.02f * slot_s / 60.0f;
         if (g->cx < 0.0f) g->cx = 0.0f;
         if (g->cx > 1.0f) g->cx = 1.0f;
         int lv = g->cx < 0.2f ? 0 : g->cx < 0.4f ? 1 : g->cx < 0.7f ? 2 : 3;

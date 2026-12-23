@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.4.2.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.4.3.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -46,12 +46,11 @@ time, so the harmony is always close to what came before.
 | ALGORITHM | Colour of the modes: turns the four humours' modes together (Lydian to Phrygian) |
 | FX | The FX page (below) |
 | EDIT | The room (below) |
-| HOME | Back to the wheel |
+| HOME | Back to the wheel; pressed again on HOME, a new world with new words |
 | White keys 1-4 | That voice speaks now |
 | Black keys 1-4 | Mute |
 | PLAY | Start and stop |
 | REC | Freeze the language, or let it live again |
-| ARP | A new world with new words |
 | SAVE | Keep the language and settings over power-off (the saved world returns as it was) |
 
 ## FX and EDIT
@@ -79,7 +78,9 @@ The **ENV** page is how each voice pronounces its syllables (SELECT picks the vo
 
 ## Complexity
 
-The language starts simple and grows more complex as it coins syllables: a new coinage adds 20%, each syllable learned takes 7% away, and 2% a minute fade by themselves, so languages simplify as well as complicate (PRESET takes 40% off at once). The **COMPLEXITY** bar at the top right of HOME shows it. It shapes the piano: at first it plays arpeggio figures (root, fifth and octave; then an open add9), later rolled jazz chords (rootless 3-5-7, then 3-5-7-9). A newly coined syllable borrows its chord from the parallel mode, darker or brighter (modal interchange), and carries it from voice to voice.
+The language starts simple and grows more complex as it coins syllables: a new coinage adds 20%, each syllable learned takes 2% away, and 2% a minute fade by themselves, so languages simplify as well as complicate (PRESET takes 40% off at once). The **COMPLEXITY** bar at the top right of HOME shows it. It shapes the piano: at first it plays arpeggio figures (root, fifth and octave; then an open add9), later rolled jazz chords (rootless 3-5-7, then 3-5-7-9). A newly coined syllable borrows its chord from the parallel mode, darker or brighter (modal interchange), and carries it from voice to voice.
+
+When a voice speaks, the syllable travels across the wheel and the listener may accept it (it crosses and stays), refuse it (it reaches the listener's syllable, a cross strikes it out and it fades) or already have it (the same syllable shines in both words at once). The piano opens each of its words by teaching a neighbour one of its syllables, and K2 raises how often the voices talk; about three syllables change every minute at the default settings.
 
 ## The drone
 

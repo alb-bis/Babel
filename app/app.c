@@ -158,7 +158,7 @@ static void input(void)
     uint32_t btn = plat_buttons(), keys = plat_keys(), down = btn & ~ui.btn, kdown = keys & ~ui.keys;
     if (down >> B_FX & 1u) page(ui.page == PG_FX ? PG_HOME : PG_FX);
     if (down >> B_EDIT & 1u) page(ui.page == PG_EDIT ? PG_HOME : PG_EDIT);
-    if (down >> B_HOME & 1u) page(PG_HOME);
+    if (down >> B_HOME & 1u) { if (ui.page == PG_HOME) { reset_req = make_seed(); app_say("A NEW WORLD", ""); } else page(PG_HOME); }   /* from another page it only goes back; a second press on HOME starts a new world */
     if (down >> B_SEL & 1u) page(ui.page == PG_INS ? PG_HOME : PG_INS);
     if (down >> B_ENV & 1u) page(ui.page == PG_ENV ? PG_HOME : PG_ENV);
     if (down >> B_GLO & 1u) { if (ui.page == PG_GLO) page(PG_HOME); else { page(PG_GLO); glo_peak = 0; glo_dmax = 0; } }
@@ -168,7 +168,6 @@ static void input(void)
         app_say(playing ? "PLAY" : "STOP", "");
     }
     if (down >> B_REC & 1u) { frozen = !frozen; app_say(frozen ? "LANGUAGE FROZEN" : "LANGUAGE ALIVE", ""); }
-    if (down >> B_ARP & 1u) { reset_req = make_seed(); app_say("A NEW WORLD", ""); }
     if (down >> B_SAVE & 1u) {
         save.magic = SAVE_MAGIC; save.speed = speed; save.lang = lang;
         for (int i = 0; i < NT; i++) for (int k = 0; k < NAM; k++) save.fx_am[i][k] = fx_am[i][k];
@@ -232,6 +231,7 @@ static void input(void)
 #define DIM    RGB(60, 70, 66)
 #define BAR    RGB(31, 42, 38)
 #define RUST   RGB(200, 96, 60)
+#define REDX   RGB(176, 74, 58)
 #define SPALE  RGB(120, 190, 150)
 static const uint16_t SCOL[NS] = {RGB(229, 154, 171), RGB(214, 210, 154), RGB(108, 192, 184), RGB(201, 184, 232)};
 
@@ -383,7 +383,7 @@ static uint32_t chg_t[NS][NSYL];          /* when each syllable last changed (ms
 static uint8_t seen[NS][NSYL][2];
 static uint32_t glow_at = 0xFFFFFFFFu, glow_ms;
 static uint32_t last_draw;
-static uint8_t glow_from, glow_to, glow_pos, glow_c, glow_v;
+static uint8_t glow_from, glow_to, glow_pos, glow_c, glow_v, glow_kind;
 static int swx[NS][NSYL], swy[NS];
 
 static void event_text(char *t)
@@ -444,10 +444,11 @@ static void paint_home(void)
         if (glow_at != 0xFFFFFFFFu) {                                           /* the teacher's border lights, then the listener's */
             uint32_t ag = now - glow_ms;
             if (i == glow_from && ag < 1500u) a = (int)(256u - ag * 256u / 1500u);
-            if (i == glow_to && ag > 350u && ag < 1850u) a = (int)(256u - (ag - 350u) * 256u / 1500u);
+            if (glow_kind == EV_SAME) { if (i == glow_to && ag < 1500u) a = (int)(256u - ag * 256u / 1500u); }          /* the two words agree: both borders light together */
+            else if (i == glow_to && ag > 350u && ag < 1850u) a = (int)(256u - (ag - 350u) * 256u / 1500u);
         }
         if (i == k4_h && now - k4_ms < 1600u) { int f = (int)(256u - (now - k4_ms) * 256u / 1600u); if (f > a) a = f; }
-        if (a) edge = mixc(edge, col, a);
+        if (a) edge = mixc(edge, glow_kind == EV_KEEP && i == glow_to && glow_at != 0xFFFFFFFFu ? RUST : col, a);
         rhombus(x, y, CELL - 1, mixc(GROUND, col, 12 + (int)(lang.mood[i] * 96.0f) + (vu[i] > 0.4f ? 12 : 0)), edge);
         txt(x - tw(SNAME[i]) / 2, y - 17, &FONT_XS, SNAME[i], col);
         txt(x - tw(ELNAME[i]) / 2, y + 8, &FONT_XS, ELNAME[i], mixc(mixc(GROUND, col, 70), col, (int)(lang.mood[i] * 150.0f)));
@@ -465,7 +466,29 @@ static void paint_home(void)
             if (k < NSYL - 1) { box(wx + 2, y + 3, 1, 1, SOFT); wx += 5; }
         }
     }
-    if (glow_at != 0xFFFFFFFFu && now - glow_ms < 1000u) {          /* the syllable crosses from the teacher's word to the listener's */
+    if (glow_at != 0xFFFFFFFFu && glow_kind == EV_SAME && now - glow_ms < 1500u) {        /* the words already agree: that syllable shines in both, and goes nowhere */
+        int k = glow_pos % NSYL, al = (int)(256u - (now - glow_ms) * 256u / 1500u);
+        char sy2[3] = {CONS_CH[glow_c], VOW_CH[glow_v], 0};
+        txt(swx[glow_from][k], swy[glow_from], &FONT_XS, sy2, mixc(INK, SCOL[glow_from], 256 - al));
+        txt(swx[glow_to][k], swy[glow_to], &FONT_XS, sy2, mixc(INK, SCOL[glow_to], 256 - al));
+    } else if (glow_at != 0xFFFFFFFFu && glow_kind == EV_KEEP && now - glow_ms < 1500u) {    /* refused: it reaches the listener's syllable, a red cross strikes it out, and it fades */
+        float f = (float)(now - glow_ms) / 1500.0f;
+        if (f < 0.75f) {
+            float g = f < 0.4f ? f / 0.4f : 1.0f, e = g * g * (3.0f - 2.0f * g);
+            int k = glow_pos % NSYL;
+            char sy2[3] = {CONS_CH[glow_c], VOW_CH[glow_v], 0};
+            int x = swx[glow_from][k] + (int)((float)(swx[glow_to][k] - swx[glow_from][k]) * e), y = swy[glow_from] + (int)((float)(swy[glow_to] - swy[glow_from]) * e);
+            int fade = f < 0.55f ? 0 : (int)((f - 0.55f) * 1280.0f);                  /* 0..256 */
+            uint16_t c1 = mixc(SCOL[glow_from], RUST, f < 0.3f ? (int)(f * 850.0f) : 256);
+            c1 = mixc(c1, GROUND, fade);
+            txt(x, y, &FONT_XS, sy2, c1);
+            if (f >= 0.4f) {
+                int cx = swx[glow_to][k] + tw(sy2) / 2, cy = swy[glow_to] + 5;
+                uint16_t cc = mixc(REDX, GROUND, fade);
+                for (int d = -4; d <= 4; d++) { box(cx + d, cy + d, 2, 1, cc); box(cx + d, cy - d, 2, 1, cc); }
+            }
+        }
+    } else if (glow_at != 0xFFFFFFFFu && now - glow_ms < 1000u) {          /* the syllable crosses from the teacher's word to the listener's */
         float f = (float)(now - glow_ms) / 1000.0f, e = f * f * (3.0f - 2.0f * f);
         int k = glow_pos % NSYL;
         char sy2[3] = {CONS_CH[glow_c], VOW_CH[glow_v], 0};
@@ -691,9 +714,9 @@ void app_ui_init(void) { lcd_fill(0, 0, 240, 240, GROUND); }
 void app_frame(void)
 {
     input();
-    if (event.kind >= EV_LEARN && event.kind <= EV_SAME && event.at != glow_at) { glow_at = event.at; glow_ms = plat_ms(); glow_from = event.from; glow_to = event.to; glow_pos = event.pos; glow_c = event.c; glow_v = event.v; }
+    if (event.kind >= EV_LEARN && event.kind <= EV_SAME && event.at != glow_at) { glow_at = event.at; glow_ms = plat_ms(); glow_from = event.from; glow_to = event.to; glow_pos = event.pos; glow_c = event.c; glow_v = event.v; glow_kind = event.kind; }
     {   /* the screen is slow ambient: 10 pictures a second, 25 while a syllable is crossing or something was just said */
-        uint32_t now = plat_ms(), gap = (glow_at != 0xFFFFFFFFu && now - glow_ms < 1100u) || ui.msg_until > now || now - pre_ms < 2000u ? 40u : 100u;
+        uint32_t now = plat_ms(), gap = (glow_at != 0xFFFFFFFFu && now - glow_ms < 1600u) || ui.msg_until > now || now - pre_ms < 2000u ? 40u : 100u;
         if (ui.page == PG_GLO) glo_sample(now);
         if (now - last_draw >= gap) {
             last_draw = now;
