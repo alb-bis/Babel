@@ -63,7 +63,7 @@ static float senv_next(senv_t *s) { s->e += (1.0f - s->e) * s->k; return s->e; }
 /* ENV: each voice's pronunciation (ONSET, CODA, STRESS, CADENCE: lang.env), turned into factors once per slot */
 static float onset_s[NS] = {1, 1, 1, 1}, rel_s[NS] = {1, 1, 1, 1}, dn_up = 1.0f, dn_down = 1.0f, dn_str = 1.0f;
 static int32_t vwait[NS];
-#define PDL_N 12600                                         /* the piano's echo (CADENCE): two taps, 0.38 s and 0.56 s, feeding each other */
+#define PDL_N 10400                                         /* the piano's echo (ECHO): two taps, 0.31 s and 0.46 s, feeding each other */
 static int16_t pdl_b[2][PDL_N]; static int pdl_w; static float pdl_lp[2];
 static float env_f(int who, int i, float per) { return fm_exp2f(((float)lang.env[who][i] - 50.0f) * per); }
 static float stress_g(int who, int pos) { float st = (float)lang.env[who][2] * 0.01f; return pos == 0 ? 1.0f + 0.45f * st : 1.0f - 0.2f * st; }   /* the first syllable of the word stands out */
@@ -484,7 +484,7 @@ static void engine_frame(float *outl, float *outr)
     float rvl, rvr, rb = send_r * 0.05f;
     if (dbg_off & 32u) rvl = rvr = 0.0f; else reverb_hr(rb + fl * 0.17f, rb + fr * 0.17f, &rvl, &rvr);
     {   float cd = (float)lang.env[S_PIANO][3] * 0.01f, fb = 0.25f + 0.4f * cd, x = 0.5f * (t[T_PIANO][0] + t[T_PIANO][1]);
-        float yl = (float)pdl_b[0][(pdl_w + PDL_N - 8300) % PDL_N] * (1.0f / 20000.0f), yr = (float)pdl_b[1][(pdl_w + PDL_N - 12400) % PDL_N] * (1.0f / 20000.0f);
+        float yl = (float)pdl_b[0][(pdl_w + PDL_N - 6800) % PDL_N] * (1.0f / 20000.0f), yr = (float)pdl_b[1][(pdl_w + PDL_N - 10200) % PDL_N] * (1.0f / 20000.0f);
         pdl_lp[0] += (yl - pdl_lp[0]) * 0.35f; pdl_lp[1] += (yr - pdl_lp[1]) * 0.35f;
         float wl = fm_clampf(x * 0.7f + fb * pdl_lp[1], -1.5f, 1.5f), wr = fm_clampf(fb * pdl_lp[0], -1.5f, 1.5f);
         pdl_b[0][pdl_w] = (int16_t)(wl * 20000.0f); pdl_b[1][pdl_w] = (int16_t)(wr * 20000.0f);
