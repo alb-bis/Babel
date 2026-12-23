@@ -228,15 +228,15 @@ static void input(void)
 }
 
 /* ----------------------------------------------------------------- screen --- */
-#define GROUND RGB(10, 15, 12)
-#define INK    RGB(220, 220, 198)
-#define SOFT   RGB(141, 149, 155)
-#define DIM    RGB(60, 70, 66)
-#define BAR    RGB(31, 42, 38)
-#define RUST   RGB(200, 96, 60)
-#define REDX   RGB(176, 74, 58)
-#define SPALE  RGB(120, 190, 150)
-static const uint16_t SCOL[NS] = {RGB(229, 154, 171), RGB(214, 210, 154), RGB(108, 192, 184), RGB(201, 184, 232)};
+#define GROUND RGB(232, 226, 210)
+#define INK    RGB(36, 36, 30)
+#define SOFT   RGB(104, 104, 98)
+#define DIM    RGB(188, 182, 166)
+#define BAR    RGB(206, 200, 182)
+#define RUST   RGB(176, 72, 40)
+#define REDX   RGB(168, 58, 44)
+#define SPALE  RGB(50, 140, 96)
+static const uint16_t SCOL[NS] = {RGB(196, 84, 112), RGB(156, 138, 30), RGB(30, 142, 136), RGB(124, 92, 190)};
 
 #define CX 120
 #define CY 110
@@ -424,7 +424,7 @@ static void paint_home(void)
         int dom = 0; for (int q = 1; q < NS; q++) if (lang.mood[q] > lang.mood[dom]) dom = q;
         for (int k = 1; k <= 7; k++) {
             float a = (float)(2 * CELL + 4 * k), cx = CX, cy = CY;
-            uint16_t c = mixc(GROUND, SCOL[dom], (int)(lang.mood[dom] * (170.0f - 22.0f * (float)k)));
+            uint16_t c = mixc(GROUND, SCOL[dom], (int)(lang.mood[dom] * (256.0f - 22.0f * (float)k)));
             aline(cx - a, cy, cx, cy - a, c); aline(cx, cy - a, cx + a, cy, c); aline(cx + a, cy, cx, cy + a, c); aline(cx, cy + a, cx - a, cy, c);
         }
     }
@@ -746,7 +746,7 @@ static void paint_intro(int t)
             uint32_t s0 = 5600u + (uint32_t)(k - 1) * 110u;
             float p = (float)ease(ramp(ut, s0, s0 + 1700u)) / 256.0f;
             float r = r0 + (target - r0) * p;
-            int br = (170 - 22 * k) * appear / 256;
+            int br = (256 - 24 * k) * appear / 256;
             br = (int)((float)br * (1.0f - p));
             if (br <= 2 || r < 2.0f) continue;
             float f = phase - (float)k * 0.12f; if (f < 0) f += 400.0f;
