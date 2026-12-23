@@ -28,6 +28,8 @@ typedef struct {
     uint8_t ins[NS][4];                                  /* per voice: LEVEL, TONE, TALK, EAR (0..100) */
     uint8_t env[NS][4];                                  /* per voice: ONSET, CODA, STRESS, CADENCE (0..100) */
     uint32_t slot, rnd, held;
+    float visit;                                         /* seconds left of a visit to the neighbouring mode (a coinage starts one); vdir 1: darker, 2: brighter */
+    uint8_t vdir;
     float cx;                                            /* how complex the language has grown, 0..1: a coinage adds, a learned syllable levels it, and it erodes by itself */
 } lang_t;
 
@@ -70,7 +72,7 @@ static const uint8_t PN_N[4] = {3, 4, 3, 4};
 static int pn_level;                                     /* 0..3, from the language's complexity */
 static float lang_cx_start = 0.0f;                      /* tests only: the complexity a new language starts with */
 static float lang_complexity(const lang_t *g) { return g->cx; }
-static int bmode(int mode, int bor) { return bor == 1 ? (mode + 1 < NMODE ? mode + 1 : mode) : bor == 2 ? (mode > 0 ? mode - 1 : mode) : mode; }
+static int bmode(int mode, int bor) { return bor == 1 ? (mode + 1 < NMODE ? mode + 1 : mode - 1) : bor == 2 ? (mode > 0 ? mode - 1 : mode + 1) : mode; }   /* at the end of the row it goes to the other side */
 static int voice_pcs(int who, int mode, int deg, uint8_t *pc, int *n_own, int vs, int bor)
 {
     int n = 0;
@@ -89,14 +91,24 @@ static int clash_pc(int a, int b) { int d = (a - b + 12) % 12; if (d > 6) d = 12
 static syl_t *syl_at(lang_t *g, int who, int vs) { return &g->sp[who].s[who == S_DRONE ? ((vs / DH) % NSYL) : (vs % NSYL)]; }
 static const syl_t *csyl_at(const lang_t *g, int who, int vs) { return &g->sp[who].s[who == S_DRONE ? ((vs / DH) % NSYL) : (vs % NSYL)]; }
 
+#ifndef VISIT_P
+#define VISIT_P 0.4f                                       /* the share of coinages that send the ensemble visiting */
+#endif
+#ifndef VISIT_SECS
+#define VISIT_SECS 45.0f                                 /* a coinage sends the whole ensemble to the neighbouring mode for this long */
+#endif
+/* the mode all four voices sound in: while a visit lasts, the neighbouring one */
+static int emode(const lang_t *g, int mode, int pos) { (void)pos; return g->visit > 0.0f ? bmode(mode, g->vdir) : mode; }
+
 /* does the syllable of `who` clash with any other voice's own notes in this slot? (the PAD's chord is not tested against itself) */
 static int clashes(const lang_t *g, int mode, int who, int deg, int pos)
 {
     uint8_t a[8], b[8]; int oa, ob;
-    voice_pcs(who, mode, deg, a, &oa, pos, csyl_at(g, who, pos)->bor);
+    mode = emode(g, mode, pos);
+    voice_pcs(who, mode, deg, a, &oa, pos, 0);
     for (int o = 0; o < NS; o++) {
         if (o == who || g->sp[o].muted) continue;
-        voice_pcs(o, mode, csyl_at(g, o, pos)->deg, b, &ob, pos, csyl_at(g, o, pos)->bor);
+        voice_pcs(o, mode, csyl_at(g, o, pos)->deg, b, &ob, pos, 0);
         for (int i = 0; i < oa; i++) for (int j = 0; j < ob; j++) if (clash_pc(a[i], b[j])) return 1;
     }
     return 0;
@@ -177,7 +189,7 @@ static void lang_reset(lang_t *g, uint32_t seed)
     g->solve = keep[0]; g->coagula = keep[1]; g->ascendit = keep[2]; g->renovat = keep[3]; g->base_mode = keep[4];
     g->rnd = seed ? seed : 0x9E3779B9u;
     for (int i = 0; i < 8; i++) lr_next(g);
-    g->mode = g->base_mode; g->cx = lang_cx_start; pn_level = g->cx < 0.2f ? 0 : g->cx < 0.4f ? 1 : g->cx < 0.7f ? 2 : 3;
+    g->visit = 0.0f; g->vdir = 0; g->mode = g->base_mode; g->cx = lang_cx_start; pn_level = g->cx < 0.2f ? 0 : g->cx < 0.4f ? 1 : g->cx < 0.7f ? 2 : 3;
     for (int w = 0; w < NS; w++)
         for (int p = 0; p < NSYL; p++) {
             syl_t *y = &g->sp[w].s[p];
@@ -247,6 +259,7 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
     memset(ev, 0, sizeof *ev);
     int pos = (int)(g->slot % NSYL);
     g->slot++;
+    if (g->visit > 0.0f) { g->visit -= slot_s; if (g->visit <= 0.0f) { g->visit = 0.0f; repair_all(g, g->mode); } }       /* the visit ends: back to the home mode */
     if (g->renovat == 0) g->holder = (uint8_t)((g->slot / (uint32_t)SEASON_SLOTS) % NS);
     else g->holder = (uint8_t)(g->renovat - 1);
     for (int i = 0; i < NS; i++) {                       /* the humour that holds the prestige thickens; the others thin */
@@ -260,10 +273,10 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
     else if (lr_f(g) > 0.45f + 0.5f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
     else lang_talk(g, -1, ev);
     {   int h = lr_n(g, NS);                              /* a voice coins a syllable of its own; the one with the prestige never stops changing */
-        if (!g->sp[h].muted && !g->sp[h].fixed && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f) + (h == g->holder ? 0.4f : h == OPP[g->holder] ? 0.12f : 0.0f)) {
+        if (!g->sp[h].muted && !g->sp[h].fixed && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f) + (h == g->holder ? 0.4f : h == OPP[g->holder] ? 0.24f : 0.0f)) {
             int q = lr_n(g, NSYL); syl_t *y = &g->sp[h].s[q];
             if (lr_n(g, 2)) y->c = DIA_C[h][lr_n(g, 3)]; else y->v = DIA_V[h][lr_n(g, 2)];
-            y->org = (uint8_t)h; y->bor = HOT[h] ? 2 : 1;                 /* a coinage borrows its colour from a neighbouring mode: brighter from the hot humours, darker from the cold */
+            y->org = (uint8_t)h; y->bor = HOT[h] ? 2 : 1; if (lr_f(g) < VISIT_P) { g->vdir = y->bor; g->visit = VISIT_SECS; }                 /* a coinage borrows its colour from a neighbouring mode: brighter from the hot humours, darker from the cold */
             repair_all(g, g->mode);
             if (ev && ev->kind != EV_LEARN) { ev->kind = EV_COIN; ev->from = ev->to = (uint8_t)h; ev->pos = (uint8_t)q; ev->c = y->c; ev->v = y->v; }
         }
@@ -298,7 +311,8 @@ static int lang_notes(const lang_t *g, int who, int pos, int *out)
 {
     int vs = (int)(g->slot % NVS);                          /* pos is vs % NSYL */
     (void)pos;
-    uint8_t pc[8]; int own, deg = csyl_at(g, who, vs)->deg, n = voice_pcs(who, g->mode, deg, pc, &own, vs, csyl_at(g, who, vs)->bor), k = 0;
+    int em = emode(g, g->mode, vs);
+    uint8_t pc[8]; int own, deg = csyl_at(g, who, vs)->deg, n = voice_pcs(who, em, deg, pc, &own, vs, 0), k = 0;
     static const int8_t ADD[NS][4] = {{0, 0, 0, 0}, {0, 4, 0, 0}, {0, 0, 0, 0}, {0, 2, 4, 6}};
     uint8_t ok_pc[8] = {1, 1, 1, 1, 1, 1, 1, 1};
     for (int i = 0; i < n; i++) {
@@ -306,7 +320,7 @@ static int lang_notes(const lang_t *g, int who, int pos, int *out)
         if (i >= own) {
             for (int o = 0; o < NS && ok; o++) {
                 if (o == who || g->sp[o].muted) continue;
-                uint8_t b[8]; int ob; voice_pcs(o, g->mode, csyl_at(g, o, vs)->deg, b, &ob, vs, csyl_at(g, o, vs)->bor);
+                uint8_t b[8]; int ob; voice_pcs(o, em, csyl_at(g, o, vs)->deg, b, &ob, vs, 0);
                 for (int j = 0; j < ob; j++) if (clash_pc(pc[i], b[j])) { ok = 0; break; }
             }
         }
@@ -314,14 +328,14 @@ static int lang_notes(const lang_t *g, int who, int pos, int *out)
             for (int j = 0; j < i && ok; j++) if (ok_pc[j] && (pn_level >= 2 ? ((pc[i] - pc[j] + 12) % 12 == 1 || (pc[j] - pc[i] + 12) % 12 == 1) : clash_pc(pc[i], pc[j]))) ok = 0;
         ok_pc[i] = (uint8_t)ok;
         if (ok) {
-            int m = midi_of(who, who == S_PIANO ? bmode(g->mode, csyl_at(g, who, vs)->bor) : g->mode, deg + (who == S_PIANO ? PN_LV[pn_level][i] : ADD[who][i]));
+            int m = midi_of(who, em, deg + (who == S_PIANO ? PN_LV[pn_level][i] : ADD[who][i]));
             if (who == S_PIANO && m > 92) m -= 12;
             out[k++] = m;
         }
     }
     if (who == S_PIANO && k < 3) {                           /* a chord stripped to a dyad falls back to root, fifth and octave */
         static const int8_t FB[3] = {0, 4, 7}; k = 0;
-        for (int i = 0; i < 3; i++) { int m = midi_of(who, g->mode, deg + FB[i]); if (m > 92) m -= 12; out[k++] = m; }
+        for (int i = 0; i < 3; i++) { int m = midi_of(who, em, deg + FB[i]); if (m > 92) m -= 12; out[k++] = m; }
     }
     return k;
 }

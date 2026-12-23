@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.4.3.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.4.4.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -81,6 +81,10 @@ The **ENV** page is how each voice pronounces its syllables (SELECT picks the vo
 The language starts simple and grows more complex as it coins syllables: a new coinage adds 20%, each syllable learned takes 2% away, and 2% a minute fade by themselves, so languages simplify as well as complicate (PRESET takes 40% off at once). The **COMPLEXITY** bar at the top right of HOME shows it. It shapes the piano: at first it plays arpeggio figures (root, fifth and octave; then an open add9), later rolled jazz chords (rootless 3-5-7, then 3-5-7-9). A newly coined syllable borrows its chord from the parallel mode, darker or brighter (modal interchange), and carries it from voice to voice.
 
 When a voice speaks, the syllable travels across the wheel and the listener may accept it (it crosses and stays), refuse it (it reaches the listener's syllable, a cross strikes it out and it fades) or already have it (the same syllable shines in both words at once). The piano opens each of its words by teaching a neighbour one of its syllables, and K2 raises how often the voices talk; about three syllables change every minute at the default settings.
+
+**The intro.** At power-on the diamond of the home stands alone, with BABEL and "from language to music" inside it, and the lines that show a humour has ruled for long are lit round it, passing from the colour of one instrument to the next. After a few seconds the lines draw in to the diamond's frame, the home comes up, and a syllable moves at once. The music is the home's and never waits for it; touching any key or knob skips the intro.
+
+**Visits to the neighbouring mode.** Four in ten coinages send the whole ensemble to the neighbouring mode (darker or brighter, by the humour that coined) for 45 seconds, then back; the mode's name at the top of the home follows. The humour opposite the dominant coins twice as often as it would otherwise. As the language grows more complex, the piano's chords are rolled less and less, and at the top they sound together.
 
 ## The drone
 

@@ -4,7 +4,7 @@
 #include "engine.h"
 #include "jost.h"
 
-#define SAVE_MAGIC 0x42424C35u           /* "BBL5" */
+#define SAVE_MAGIC 0x42424C36u           /* "BBL6" */
 typedef struct {
     uint32_t magic;
     uint8_t speed, pad[3];
@@ -25,6 +25,7 @@ static struct {
     uint8_t page, fx_to, ed, ins, env, glo_cur, dirty;
 } ui;
 
+static uint32_t intro_t0; static uint8_t intro_on = 1;   /* the intro plays once, from power-on, until a key is touched */
 static uint32_t env_ms; static uint8_t env_k = 0xFF;      /* ENV: the card whose knob was just turned explains itself for a while */
 static uint32_t k4_ms, pre_ms; static uint8_t k4_h = 0xFF, pre_h = 0xFF;      /* the humour that K4 just chose: its tile lights up */
 
@@ -156,6 +157,7 @@ static void page(int p)
 static void input(void)
 {
     uint32_t btn = plat_buttons(), keys = plat_keys(), down = btn & ~ui.btn, kdown = keys & ~ui.keys;
+    if (down | kdown) intro_on = 0;
     if (down >> B_FX & 1u) page(ui.page == PG_FX ? PG_HOME : PG_FX);
     if (down >> B_EDIT & 1u) page(ui.page == PG_EDIT ? PG_HOME : PG_EDIT);
     if (down >> B_HOME & 1u) { if (ui.page == PG_HOME) { reset_req = make_seed(); app_say("A NEW WORLD", ""); } else page(PG_HOME); }   /* from another page it only goes back; a second press on HOME starts a new world */
@@ -185,6 +187,7 @@ static void input(void)
     int e;
     for (int i = 0; i < 4; i++) {
         if (!(e = plat_enc(EN_K1 + i))) continue;
+        intro_on = 0;
         if (ui.page == PG_GLO) { if (i == 0) { dbg_off ^= (uint16_t)(1u << ui.glo_cur); glo_peak = 0; glo_dmax = 0; } }
         else if (ui.page == PG_FX) {
             for (int t = 0; t < NT; t++) if (ui.fx_to == t || ui.fx_to == FX_ALL) fx_am[t][i] = (uint8_t)clamp((int32_t)fx_am[t][i] + 2 * e, 0, 100);
@@ -242,8 +245,11 @@ static const uint16_t SCOL[NS] = {RGB(229, 154, 171), RGB(214, 210, 154), RGB(10
 #define CELL 40                                  /* half a diagonal of one of the four rhombi */
 
 static int band_o;
-static void txt(int x, int y, const felucca_font_t *f, const char *s, uint16_t c) { cv_text(x, y + band_o, f, s, c); }
-static void box(int x, int y, int w, int h, uint16_t c) { cv_rect(x, y + band_o, w, h, c); }
+static int fade_k;                                       /* 0..256: how far everything drawn is dimmed toward the ground (the intro brings the home in under it) */
+static uint16_t mixc(uint16_t a, uint16_t b, int k);
+static uint16_t fd(uint16_t c) { return fade_k ? mixc(c, GROUND, fade_k) : c; }
+static void txt(int x, int y, const felucca_font_t *f, const char *s, uint16_t c) { cv_text(x, y + band_o, f, s, fd(c)); }
+static void box(int x, int y, int w, int h, uint16_t c) { cv_rect(x, y + band_o, w, h, fd(c)); }
 static int tw(const char *s) { return text_w(&FONT_XS, s); }
 
 static uint16_t mixc(uint16_t a, uint16_t b, int k)      /* k 0..256: a to b */
@@ -258,7 +264,7 @@ static void blend(int x, int y, uint16_t c, int a)
     y += band_o;
     if (a <= 0 || (uint32_t)x >= cv_w || (uint32_t)y >= cv_h) return;
     uint16_t *p = &cv_px[(uint32_t)y * cv_w + (uint32_t)x];
-    *p = swap16(mixc(swap16(*p), c, a > 255 ? 256 : a));
+    *p = swap16(mixc(swap16(*p), fd(c), a > 255 ? 256 : a));
 }
 
 static void num(char *d, uint32_t v)
@@ -424,7 +430,7 @@ static void paint_home(void)
     }
     spaced(8, 3, "BABEL", INK, 2);
     {   int dom = 0; for (int q = 1; q < NS; q++) if (lang.mood[q] > lang.mood[dom]) dom = q;   /* the mode's name, flush right, in the colour of the humour that leads */
-        txt(8, 19, &FONT_XS, MNAME[lang.mode], mixc(SOFT, SCOL[dom], (int)(lang.mood[dom] * 230.0f)));
+        txt(8, 19, &FONT_XS, MNAME[emode(&lang, lang.mode, 0)], mixc(SOFT, SCOL[dom], (int)(lang.mood[dom] * 230.0f)));
     }
     if (frozen) spaced(160, 3, "FROZEN", RUST, 1);
     {   int bw = tw("COMPLEXITY");                         /* how complex the language has grown: the word, and a bar under it */
@@ -684,7 +690,7 @@ static void paint_glo(void)
     spaced(198, 118, "MAX", SOFT, 1); num(t, glo_dmax / 10u); txt(198, 128, &FONT_B, t, INK);
     box(8, 152, 224, 1, BAR);
     spaced(8, 158, "STEP", SOFT, 1); num(t, (uint32_t)(slot_len * 10.0f + 0.5f) / 10u); cat(t, "."); { char u[4]; num(u, (uint32_t)(slot_len * 10.0f + 0.5f) % 10u); cat(t, u); } cat(t, " S"); txt(8, 168, &FONT_XS, t, INK);
-    spaced(66, 158, "MODE", SOFT, 1); txt(66, 168, &FONT_XS, MNAME[lang.mode], INK);
+    spaced(66, 158, "MODE", SOFT, 1); txt(66, 168, &FONT_XS, MNAME[emode(&lang, lang.mode, 0)], INK);
     spaced(130, 158, "WORDS", SOFT, 1); num(t, (uint32_t)words_apart()); cat(t, "%"); txt(130, 168, &FONT_XS, t, INK);
     spaced(190, 158, "LAYERS", SOFT, 1); num(t, (uint32_t)drone_layers()); txt(190, 168, &FONT_XS, t, INK);
     spaced(8, 188, "HUMOURS", SOFT, 1);
@@ -696,12 +702,81 @@ static void paint_glo(void)
     spaced_c(120, 226, "SELECT: BLOCK   K1: ON/OFF", DIM, 1);
 }
 
+/* ---- the intro: the diamond of the home, its contour lit, BABEL inside; the contour draws in and the home begins. The music is the home's: it never waits. ---- */
+#ifndef INTRO_STYLE
+#define INTRO_STYLE 2                                    /* 1: the lines of rule draw in through the diamond to its centre; 2: they draw in only as far as its frame */
+#endif
+#define INTRO_END 8400u
+
+static int ramp(uint32_t t, uint32_t a, uint32_t b) { return t <= a ? 0 : t >= b ? 256 : (int)((t - a) * 256u / (b - a)); }          /* 0..256 between a and b */
+static int ease(int k) { return k * k * (768 - 2 * k) >> 16; }                                                                   /* smoothstep of 0..256 */
+
+static int intro_t(void) { if (!intro_on) return -1; uint32_t t = plat_ms() - intro_t0; if (t >= INTRO_END) { intro_on = 0; first_talk = 1; return -1; } return (int)t; }
+
+/* the dimming of the home under the intro: all, until the contour starts to draw in */
+static int intro_home_fade(int t) { return t < 0 ? 0 : 256 - ease(ramp((uint32_t)t, 5600u, 8000u)); }
+
+static void big_text(int cx, int y, const char *s, uint16_t c, int gap)
+{
+    int w = -gap; for (const char *p = s; *p; p++) { char t[2] = {*p, 0}; w += text_w(&APP_BIG_FONT, t) + gap; }
+    int x = cx - w / 2;
+    for (const char *p = s; *p; p++) { char t[2] = {*p, 0}; cv_text(x, y + band_o, &APP_BIG_FONT, t, c); x += text_w(&APP_BIG_FONT, t) + gap; }
+}
+
+static void paint_intro(int t)
+{
+    uint32_t ut = (uint32_t)t;
+    int appear = ease(ramp(ut, 0u, 700u));
+    static const int CXI[NS] = {0, -CELL, 0, CELL}, CYI[NS] = {-CELL, 0, CELL, 0};
+    fade_k = 0;
+    if (ut < 8100u) {                                                /* the diamond's own frame, as in the home (its outer edges), which stays where it is */
+        static const int E0[NS] = {0, 0, 2, 1}, E1[NS] = {1, 3, 3, 2};     /* the two outer edges of each cell: 0 TL, 1 TR, 2 BR, 3 BL */
+        for (int i = 0; i < NS; i++) {
+            float cx = (float)(CX + CXI[i]), cy = (float)(CY + CYI[i]), a = (float)(CELL - 1);
+            float vx[4][4] = {{cx - a, cy, cx, cy - a}, {cx, cy - a, cx + a, cy}, {cx + a, cy, cx, cy + a}, {cx, cy + a, cx - a, cy}};
+            uint16_t col = mixc(GROUND, mixc(GROUND, SCOL[i], 90 + 0), appear);
+            const int ed[2] = {E0[i], E1[i]};
+            for (int q = 0; q < 2; q++) { float *e = vx[ed[q]]; aline(e[0], e[1], e[2], e[3], col); }
+        }
+    }
+    {   /* the lines of a humour that has ruled for long, round the diamond: lit to the full, and passing from colour to colour; later they draw in */
+        float phase = (float)ut / 1500.0f;
+        for (int k = 1; k <= 7; k++) {
+            float r0 = (float)(2 * CELL + 4 * k), target = INTRO_STYLE == 1 ? 0.0f : (float)(2 * CELL - 1);
+            uint32_t s0 = 5600u + (uint32_t)(k - 1) * 110u;
+            float p = (float)ease(ramp(ut, s0, s0 + 1700u)) / 256.0f;
+            float r = r0 + (target - r0) * p;
+            int br = (170 - 22 * k) * appear / 256;
+            br = (int)((float)br * (1.0f - p));
+            if (br <= 2 || r < 2.0f) continue;
+            float f = phase - (float)k * 0.12f; if (f < 0) f += 400.0f;
+            int ci = (int)f; float fr = f - (float)ci;
+            uint16_t c = mixc(SCOL[ci & 3], SCOL[(ci + 1) & 3], (int)(fr * 256.0f));
+            c = mixc(GROUND, c, br);
+            aline((float)CX - r, (float)CY, (float)CX, (float)CY - r, c); aline((float)CX, (float)CY - r, (float)CX + r, (float)CY, c);
+            aline((float)CX + r, (float)CY, (float)CX, (float)CY + r, c); aline((float)CX, (float)CY + r, (float)CX - r, (float)CY, c);
+        }
+    }
+    int ta = ease(ramp(ut, 400u, 1500u)) * (256 - ease(ramp(ut, 5000u, 5900u))) / 256;     /* the name */
+    int tb = ease(ramp(ut, 1500u, 2600u)) * (256 - ease(ramp(ut, 5000u, 5700u))) / 256;    /* what it is */
+    if (ta > 0) big_text(CX, CY - 24, "BABEL", mixc(GROUND, INK, ta), 4);
+    if (tb > 0) {
+        uint16_t c = mixc(GROUND, SOFT, tb);
+        txt(CX - tw("FROM LANGUAGE") / 2, CY + 12, &FONT_XS, "FROM LANGUAGE", c);
+        txt(CX - tw("TO MUSIC") / 2, CY + 24, &FONT_XS, "TO MUSIC", c);
+    }
+}
+
 static void draw(void)
 {
+    int it = ui.page == PG_HOME ? intro_t() : -1;
     for (int b = 0; b < 2; b++) {
         cv_begin(240, 120, GROUND);
         band_o = -120 * b;
+        fade_k = it >= 0 ? intro_home_fade(it) : 0;
         if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else if (ui.page == PG_INS) paint_ins(); else if (ui.page == PG_ENV) paint_env(); else if (ui.page == PG_GLO) paint_glo(); else paint_home();
+        fade_k = 0;
+        if (it >= 0) paint_intro(it);
         cv_blit(0, 120u * (uint32_t)b);
     }
 }
@@ -713,10 +788,11 @@ void app_ui_init(void) { lcd_fill(0, 0, 240, 240, GROUND); }
 
 void app_frame(void)
 {
+    if (!intro_t0) intro_t0 = plat_ms() | 1u;
     input();
     if (event.kind >= EV_LEARN && event.kind <= EV_SAME && event.at != glow_at) { glow_at = event.at; glow_ms = plat_ms(); glow_from = event.from; glow_to = event.to; glow_pos = event.pos; glow_c = event.c; glow_v = event.v; glow_kind = event.kind; }
     {   /* the screen is slow ambient: 10 pictures a second, 25 while a syllable is crossing or something was just said */
-        uint32_t now = plat_ms(), gap = (glow_at != 0xFFFFFFFFu && now - glow_ms < 1600u) || ui.msg_until > now || now - pre_ms < 2000u ? 40u : 100u;
+        uint32_t now = plat_ms(), gap = (glow_at != 0xFFFFFFFFu && now - glow_ms < 1600u) || ui.msg_until > now || now - pre_ms < 2000u || intro_on ? 40u : 100u;
         if (ui.page == PG_GLO) glo_sample(now);
         if (now - last_draw >= gap) {
             last_draw = now;

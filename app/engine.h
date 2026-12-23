@@ -21,6 +21,7 @@ static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, 
 static event_t event;
 static volatile uint8_t playing = 1, frozen;
 static volatile uint8_t speed = 50;                    /* SELECT: the length of a slot, 8 s (0) .. 4 s (50) .. 2 s (100) */
+static volatile uint8_t first_talk;                      /* the intro is over: a syllable moves at once (a learned one, so that it shows) */
 static volatile int8_t talk_req = -1;                  /* a key: that voice says a syllable to someone now */
 static volatile uint32_t reset_req;                    /* non-zero: a new world from this seed */
 static volatile float vu[NS];
@@ -356,13 +357,14 @@ static void snd_piano(void)
             {{0, 1, 2, 3}, {0, 0, 1, 2}, {1, 0, 2, 1}, {0, 2, 1, 3}, {0, 1, 1, 2}},
             {{0, 1, 2, 3}, {0, 2, 1, 3}, {3, 2, 1, 0}, {0, 1, 2, 1}, {1, 2, 3, 2}}};
         static const float SWG[5] = {0.3f, 0.2f, 0.35f, 0.0f, 0.3f};
-        if (pn_level >= 2) {                                 /* a rolled chord: the notes together, a hair apart, the low ones a little louder */
+        if (pn_level >= 2) {                                 /* a rolled chord: the notes together, a hair apart, the low ones a little louder; the more complex the language, the closer together */
+            float roll_s = 0.06f * fm_clampf(1.0f - lang.cx / 0.95f, 0.0f, 1.0f);
             for (int q = 0; q < 4; q++) {
                 pq[q].pend = 0;
                 if (q >= n) continue;
                 pq[q].note = (float)notes[q]; if (pq[q].note > 96.0f) pq[q].note -= 12.0f;
                 pq[q].vel = fm_clampf((0.62f - 0.07f * (float)q) * (0.75f + 0.25f * pn_vel) * stress_g(S_PIANO, pos), 0.15f, 1.0f);
-                pq[q].wait = (int32_t)(1 + (float)q * 0.045f * SR); pq[q].pend = 1;
+                pq[q].wait = (int32_t)(1 + (float)q * roll_s * SR); pq[q].pend = 1;
             }
             vu[S_PIANO] = 1.0f;
         } else
@@ -409,6 +411,7 @@ static void engine_reset(uint32_t seed)
 static void engine_frame(float *outl, float *outr)
 {
     if (reset_req) { engine_reset(reset_req); reset_req = 0; }
+    if (first_talk) { first_talk = 0; if (!frozen) for (int tries = 0; tries < 16; tries++) { lang_talk(&lang, lang.holder, &event); if (event.kind == EV_LEARN) break; } event.at = lang.slot + 100000u; }
     if (talk_req >= 0) { int t = talk_req; talk_req = -1; if (!frozen) lang_talk(&lang, t, &event); }
     if (playing) {
         if (slot_left <= 0.0f) {
