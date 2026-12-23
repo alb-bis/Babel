@@ -177,7 +177,7 @@ static void piano_next(float *l, float *r)
 #define DN_P 8
 #define DN_X 6.0f                                       /* seconds a note takes to melt into the next */
 typedef struct {
-    float f, ft, g, gt, cph[3], pw[3], pwv[3], pph[DN_P], pa[DN_P], pd[DN_P], drift[3];
+    float f, ft, g, gt, cph[3], pw[3], pwv[3], pph[DN_P], pa[DN_P], pd[DN_P], pc[DN_P], drift[3], det, dxs, pp, pn, bp, bn;
     svf_t lp[2], rb[3]; float ff, bf[3], gm, ga;
     uint32_t n;
 } dron_t;
@@ -204,7 +204,8 @@ static float dron_next(int v, float *out_l, float *out_r)
     if (d->gt == 0.0f && d->g <= 0.0f) return 0.0f;
     if (!(d->n & 15u)) d->ga = d->gm * fm_sin_turns(d->g * 0.25f);                      /* a quarter sine in, a quarter cosine out: two notes cross at constant power */
     float dt = d->f * (1.0f / SR);
-    float det = (0.0032f + 0.0035f * gritv) * (1.0f + 0.4f * d->drift[0]);            /* the side saws' detune, a fraction of the pitch */
+    if (!(d->n & 15u)) d->det = (0.0032f + 0.0035f * gritv) * (1.0f + 0.4f * d->drift[0]);   /* the side saws' detune, a fraction of the pitch: slow, so updated every 16 samples */
+    float det = d->det;
     float ch = 0.0f;
     static const float SW[3] = {0.21f, 0.29f, 0.37f}, SIDE[3] = {0.0f, -1.0f, 1.0f};
     int fade = d->gt == 0.0f;                                                           /* a layer on its way out is drawn cheaply: the centre saw and the sines, no breath */
@@ -213,41 +214,53 @@ static float dron_next(int v, float *out_l, float *out_r)
         float dj = dt * (1.0f + SIDE[j] * det);
         d->cph[j] += dj; if (d->cph[j] >= 1.0f) d->cph[j] -= 1.0f;
         float p2 = d->cph[j] + d->pwv[j]; if (p2 >= 1.0f) p2 -= 1.0f;
-        ch += saw(d->cph[j], dj) - saw(p2, dj);
+        ch += 2.0f * (d->cph[j] - p2) - blep(d->cph[j], dj) + blep(p2, dj);      /* two saws a pulse width apart: the straight parts cancel to a constant */
     }
     if (fade) ch *= 2.2f;                                                               /* a layer on its way out keeps one saw, made louder to stand for the three */
     if (dbg_off & 64u) ch *= 1.0f;
-    float ce = fm_clampf(dn_cut * cutm, 0.0f, 1.0f), hc = 1.0f + 39.0f * ce * ce;
-    if (!(d->n++ & 15u)) { d->ff = svf_f(fm_clampf(d->f * hc, 60.0f, 9000.0f)); d->bf[0] = svf_f(d->f * 2.0f); d->bf[1] = svf_f(d->f * 3.01f); d->bf[2] = svf_f(d->f * 4.98f); }
-    float dx = ((float)lang.ins[S_DRONE][2] - 50.0f) * 0.02f;                           /* TALK: from rough saws (-1) to pure sines (+1) */
+    if (!(d->n++ & 15u)) {
+        float ce = fm_clampf(dn_cut * cutm, 0.0f, 1.0f), hc = 1.0f + 39.0f * ce * ce;
+        d->dxs = ((float)lang.ins[S_DRONE][2] - 50.0f) * 0.02f;
+        d->ff = svf_f(fm_clampf(d->f * hc, 60.0f, 9000.0f)); d->bf[0] = svf_f(d->f * 4.0f); d->bf[1] = svf_f(d->f * 6.02f); d->bf[2] = svf_f(d->f * 9.96f); }   /* the breath's resonances at half the rate: twice the step */
+    float dx = d->dxs;                           /* TALK: from rough saws (-1) to pure sines (+1) */
     ch = svf_lp(&d->lp[0], ch, d->ff, 1.2f) * 0.20f * (1.0f - 0.8f * dx);
-    float pa = 0.0f;                                                                    /* partials: the harmonics of one phase (one sine, one cosine and a recurrence), each level drifting by itself */
-    d->pph[0] = wrap1(d->pph[0] + d->f * (1.0f / SR));
-    {   float s0 = 0.0f, s1 = fm_sin_turns(d->pph[0]), c2 = 2.0f * fm_sin_turns(d->pph[0] + 0.25f);
-        int kmax = (int)(9000.0f / d->f); if (kmax > DN_P) kmax = DN_P;
-        if (dbg_off & 128u) kmax = 0;
-        for (int k = 0; k < kmax; k++) {
-            pa += s1 * d->pa[k] * (1.0f + 0.6f * d->pd[k]);
-            float s2 = c2 * s1 - s0; s0 = s1; s1 = s2;
-        }
-    }
     if (!(d->n & 4095u)) {
         for (int k = 0; k < DN_P; k++) {
             d->pd[k] += (-d->pd[k] * 0.2f + 0.45f * noise()); d->pd[k] = fm_clampf(d->pd[k], -1.0f, 1.0f);
             d->pa[k] = fm_exp2f(-(0.6f + 1.6f * (1.0f - fm_clampf(dn_cut * cutm * 0.7f, 0.0f, 1.0f))) * fm_log2f((float)(k + 1))) * (k & 1 ? 0.7f : 1.0f) * 0.17f;
         }
+        for (int k = 0; k < DN_P; k++) d->pc[k] = d->pa[k] * (1.0f + 0.6f * d->pd[k]);       /* each partial's level, the product kept for the 4096 samples it holds */
         d->drift[0] = fm_clampf(d->drift[0] * 0.8f + 0.5f * noise(), -1.0f, 1.0f);
     }
-    float br = 0.0f;
-    if (!fade && !(dbg_off & 256u)) {                                                   /* breath: noise through three resonances */
-    float nz = noise() * 0.3f;
-    br = svf_bp(&d->rb[0], nz, d->bf[0], 0.05f) + 0.8f * svf_bp(&d->rb[1], nz, d->bf[1], 0.05f)
-             + 0.5f * svf_bp(&d->rb[2], nz, d->bf[2], 0.05f);
-    br *= (0.55f + 0.7f * gritv) * 0.22f;
+    float pa, br = 0.0f;
+    if (d->n & 1u) {                                                                    /* the partials and the breath are dark and slow: they run at half the rate, and the odd samples are the mean of two */
+        pa = d->pn; br = d->bn;
+    } else {
+        d->pp = d->pn; d->bp = d->bn;
+        float pq = 0.0f;                                                                /* partials: the harmonics of one phase (one sine, one cosine and a recurrence), each level drifting by itself */
+        d->pph[0] = wrap1(d->pph[0] + d->f * (2.0f / SR));
+        {   float s0 = 0.0f, s1 = fm_sin_turns(d->pph[0]), c2 = 2.0f * fm_sin_turns(d->pph[0] + 0.25f);
+            int kmax = (int)(5000.0f / d->f); if (kmax > DN_P) kmax = DN_P;
+            if (dbg_off & 128u) kmax = 0;
+            for (int k = 0; k < kmax; k++) {
+                pq += s1 * d->pc[k];
+                float s2 = c2 * s1 - s0; s0 = s1; s1 = s2;
+            }
+        }
+        d->pn = pq;
+        float bq = 0.0f;
+        if (!fade && !(dbg_off & 256u)) {                                               /* breath: noise through three resonances */
+            float nz = noise() * 0.3f;
+            bq = svf_bp(&d->rb[0], nz, d->bf[0], 0.05f) + 0.8f * svf_bp(&d->rb[1], nz, d->bf[1], 0.05f)
+                     + 0.5f * svf_bp(&d->rb[2], nz, d->bf[2], 0.05f);
+            bq *= (0.55f + 0.7f * gritv) * 0.22f;
+        }
+        d->bn = bq;
+        pa = 0.5f * (d->pp + d->pn); br = 0.5f * (d->bp + d->bn);
     }
     float x = (ch + pa * (1.0f + 0.8f * dx) + br) * d->ga;
-    float pan = (v >> 1) ? 0.72f : 0.28f;
-    *out_l += x * fm_sqrtf(1.0f - pan); *out_r += x * fm_sqrtf(pan);
+    static const float PL[2] = {0.84852814f, 0.52915026f}, PR[2] = {0.52915026f, 0.84852814f};   /* sqrt(1-pan), sqrt(pan) for pan 0.28 and 0.72 */
+    *out_l += x * PL[v >> 1]; *out_r += x * PR[v >> 1];
     return x;
 }
 
@@ -402,7 +415,7 @@ static void engine_reset(uint32_t seed)
     memset(&event, 0, sizeof event);
     engine_silence();
     memset(&sb, 0, sizeof sb); memset(&pd, 0, sizeof pd); memset(dn, 0, sizeof dn); memset(pn, 0, sizeof pn);
-    for (int v = 0; v < 4; v++) { dn[v].pa[0] = 0.17f; for (int k = 0; k < DN_P; k++) dn[v].pa[k] = 0.17f / (float)(k + 1); }
+    for (int v = 0; v < 4; v++) { dn[v].pa[0] = 0.17f; for (int k = 0; k < DN_P; k++) dn[v].pc[k] = dn[v].pa[k] = 0.17f / (float)(k + 1); }
     dn_L[0] = dn_L[1] = 0; dn_e.e = 1.0f; dn_e.k = 0.0f;
     mood_apply(); cutm = cutm_t;
     slot_left = 0.0f; started = 0; slot_no = 0;

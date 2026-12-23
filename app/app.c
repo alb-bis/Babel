@@ -622,7 +622,7 @@ static void paint_ins(void)
 static void paint_env(void)
 {
     static const char *const EK[4] = {"ONSET", "CODA", "STRESS", "ECHO"};
-    static const char *const EC[4] = {"HOW SLOWLY A SYLLABLE OPENS", "HOW LONG IT TRAILS OFF", "THE FIRST SYLLABLE STANDS OUT", "HOW MUCH THE PIANO ECHOES"};
+    static const char *const EC[4] = {"HOW SLOWLY A SYLLABLE OPENS", "HOW LONG IT TRAILS OFF", "THE FIRST SYLLABLE STANDS OUT", "HOW LONG A WORD KEEPS RESOUNDING"};
     int n = ui.env;
     uint16_t col = SCOL[n];
     spaced(8, 3, "PRONUNCIATION", INK, 2);
@@ -638,7 +638,7 @@ static void paint_env(void)
         box(6, y, 228, 41, mixc(GROUND, col, 14));
         spaced(12, y + 4, EK[i], INK, 1); txt(226 - tw(s), y + 4, &FONT_XS, s, INK);
         box(12, y + 21, 216, 3, BAR); box(12, y + 21, v * 216 / 100, 3, col);
-        if (env_k == i && plat_ms() - env_ms < 3000u) txt(12, y + 28, &FONT_XS, EC[i], SOFT);
+        txt(12, y + 28, &FONT_XS, EC[i], SOFT);
     }
 }
 

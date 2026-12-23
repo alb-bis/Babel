@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.4.5.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.4.6.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -85,6 +85,8 @@ When a voice speaks, the syllable travels across the wheel and the listener may 
 **The intro.** At power-on the diamond of the home stands alone, with BABEL and "from language to music" inside it, and the lines that show a humour has ruled for long are lit round it, passing from the colour of one instrument to the next. After a few seconds the lines draw in to the diamond's frame, the home comes up, and a syllable moves at once. The music is the home's and never waits for it; touching any key or knob skips the intro.
 
 **Visits to the neighbouring mode.** Four in ten coinages send the whole ensemble to the neighbouring mode (darker or brighter, by the humour that coined) for 45 seconds, then back; the mode's name at the top of the home follows. The humour opposite the dominant coins twice as often as it would otherwise. As the language grows more complex, the piano's chords are rolled less and less, and at the top they sound together.
+
+**A lighter drone.** The drone's partials and its breath of noise are dark and slow, so they run at half the sample rate and are interpolated up; the saws stay at full rate. The sound is the same to the ear and the drone costs noticeably less CPU.
 
 **The harmony travels.** Besides the words, the harmony has a root of its own that every voice follows. At the start of each word it may move to another degree of the mode (fourths and fifths are favoured, and it likes to come home to the tonic), but only to one where nobody clashes. So the chords keep going somewhere even while the words stand still; if a coinage cannot be mended over the current root, the harmony returns to the tonic.
 
