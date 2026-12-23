@@ -4,7 +4,7 @@
 #include "engine.h"
 #include "jost.h"
 
-#define SAVE_MAGIC 0x42424C34u           /* "BBL4" */
+#define SAVE_MAGIC 0x42424C35u           /* "BBL5" */
 typedef struct {
     uint32_t magic;
     uint8_t speed, pad[3];
@@ -15,16 +15,17 @@ typedef struct {
 static save_t save;
 static uint32_t boots;
 
-enum { PG_HOME, PG_FX, PG_EDIT, PG_INS, PG_GLO };
+enum { PG_HOME, PG_FX, PG_EDIT, PG_INS, PG_GLO, PG_ENV };
 #define FX_TAP 250u
 #define FX_CLEAR NFX
 #define FX_ALL NT
 static struct {
     char msg[40];
     uint32_t msg_until, keys, btn, frame, fx_lat[NT], fx_held, fx_before, fx_t[NFX];
-    uint8_t page, fx_to, ed, ins, glo_cur, dirty;
+    uint8_t page, fx_to, ed, ins, env, glo_cur, dirty;
 } ui;
 
+static uint32_t env_ms; static uint8_t env_k = 0xFF;      /* ENV: the card whose knob was just turned explains itself for a while */
 static uint32_t k4_ms, pre_ms; static uint8_t k4_h = 0xFF, pre_h = 0xFF;      /* the humour that K4 just chose: its tile lights up */
 
 void app_say(const char *a, const char *b)
@@ -159,6 +160,7 @@ static void input(void)
     if (down >> B_EDIT & 1u) page(ui.page == PG_EDIT ? PG_HOME : PG_EDIT);
     if (down >> B_HOME & 1u) page(PG_HOME);
     if (down >> B_SEL & 1u) page(ui.page == PG_INS ? PG_HOME : PG_INS);
+    if (down >> B_ENV & 1u) page(ui.page == PG_ENV ? PG_HOME : PG_ENV);
     if (down >> B_GLO & 1u) { if (ui.page == PG_GLO) page(PG_HOME); else { page(PG_GLO); glo_peak = 0; glo_dmax = 0; } }
     if (down >> B_PLAY & 1u) {
         playing = !playing;
@@ -188,7 +190,8 @@ static void input(void)
         else if (ui.page == PG_FX) {
             for (int t = 0; t < NT; t++) if (ui.fx_to == t || ui.fx_to == FX_ALL) fx_am[t][i] = (uint8_t)clamp((int32_t)fx_am[t][i] + 2 * e, 0, 100);
         } else if (ui.page == PG_EDIT) rvp[ui.ed][i] = (uint8_t)clamp((int32_t)rvp[ui.ed][i] + 2 * e, 0, 100);
-        else if (ui.page == PG_INS) lang.ins[ui.ins][i] = (uint8_t)clamp((int32_t)lang.ins[ui.ins][i] + 2 * e, 0, 100);
+        else if (ui.page == PG_ENV) { lang.env[ui.env][i] = (uint8_t)clamp((int32_t)lang.env[ui.env][i] + 2 * e, 0, 100); env_k = (uint8_t)i; env_ms = plat_ms(); }
+        else if (ui.page == PG_INS) lang.ins[ui.ins][i] = ui.ins == S_PIANO && i == 2 ? (uint8_t)(e > 0 ? 100 : 0) : (uint8_t)clamp((int32_t)lang.ins[ui.ins][i] + 2 * e, 0, 100);   /* the piano's TALK is a switch: grand or Rhodes */
         else if (i == 0) { knob(&lang.solve, e); app_say("WORDS DRIFT AND CHANGE", ""); }
         else if (i == 1) { knob(&lang.coagula, e); app_say("VOICES TALK AND INFLUENCE EACH OTHER", ""); }
         else if (i == 2) { knob(&lang.ascendit, e); app_say("VOWELS OPEN UP", ""); }
@@ -204,6 +207,7 @@ static void input(void)
         if (ui.page == PG_FX) { ui.fx_to = (uint8_t)((ui.fx_to + NT + 1 + (e > 0 ? 1 : -1)) % (NT + 1)); fx_send(); }
         else if (ui.page == PG_GLO) ui.glo_cur = (uint8_t)((ui.glo_cur + 9 + (e > 0 ? 1 : 8)) % 9);
         else if (ui.page == PG_INS) ui.ins = (uint8_t)((ui.ins + NS + (e > 0 ? 1 : -1)) % NS);
+        else if (ui.page == PG_ENV) ui.env = (uint8_t)((ui.env + NS + (e > 0 ? 1 : -1)) % NS);
         else if (ui.page == PG_EDIT) ui.ed = (uint8_t)((ui.ed + NS + 1 + (e > 0 ? 1 : -1)) % (NS + 1));
         else speed = (uint8_t)clamp((int32_t)speed + e * 2, 0, 100);
     }
@@ -215,8 +219,8 @@ static void input(void)
         int cur = lang.holder, h = (cur + NS + (e > 0 ? 1 : NS - 1)) % NS;
         if (lang.renovat) lang.renovat = (uint8_t)(h + 1);
         else lang.slot += 171u * (uint32_t)((h - cur + NS) % NS);   /* the seasons go on from there (171 = 9 slots x 19: the word's place in the slot cycle stays) */
-        lang.holder = (uint8_t)h;
-        for (int q = 0; q < NS; q++) lang.mood[q] = q == h ? 1.0f : 0.0f;
+        lang.holder = (uint8_t)h; lang.cx *= 0.6f;                   /* a sudden change of rule costs the language part of its complexity */
+        for (int q = 0; q < NS; q++) lang.mood[q] = q == h ? 0.4f : 0.0f;
         k4_h = (uint8_t)h; k4_ms = plat_ms(); pre_h = (uint8_t)h; pre_ms = k4_ms;
     }
 }
@@ -419,12 +423,15 @@ static void paint_home(void)
         }
     }
     spaced(8, 3, "BABEL", INK, 2);
-    {   float sc = 0.78f; int w = 0;                       /* the mode's name, small and flush right so that it keeps clear of SANGUINE */
-        for (const char *q = MNAME[lang.mode]; *q; q++) { char t[2] = {*q, 0}; w += (int)((float)tw(t) * sc + 1.0f); }
-        int dom = 0; for (int q = 1; q < NS; q++) if (lang.mood[q] > lang.mood[dom]) dom = q;
-        small_l(236 - w, 9, MNAME[lang.mode], mixc(SOFT, SCOL[dom], (int)(lang.mood[dom] * 230.0f)), sc);
+    {   int dom = 0; for (int q = 1; q < NS; q++) if (lang.mood[q] > lang.mood[dom]) dom = q;   /* the mode's name, flush right, in the colour of the humour that leads */
+        txt(8, 19, &FONT_XS, MNAME[lang.mode], mixc(SOFT, SCOL[dom], (int)(lang.mood[dom] * 230.0f)));
     }
     if (frozen) spaced(160, 3, "FROZEN", RUST, 1);
+    {   int bw = tw("COMPLEXITY");                         /* how complex the language has grown: the word, and a bar under it */
+        float cx = lang_complexity(&lang);
+        txt(236 - bw, 3, &FONT_XS, "COMPLEXITY", SOFT);
+        box(236 - bw, 16, bw, 2, BAR); box(236 - bw, 16, (int)((float)bw * cx), 2, mixc(SOFT, INK, 120));
+    }
 
     static const int CXS[NS] = {0, -CELL, 0, CELL}, CYS[NS] = {-CELL, 0, CELL, 0};
     int share[NS] = {0, 0, 0, 0};
@@ -442,8 +449,8 @@ static void paint_home(void)
         if (i == k4_h && now - k4_ms < 1600u) { int f = (int)(256u - (now - k4_ms) * 256u / 1600u); if (f > a) a = f; }
         if (a) edge = mixc(edge, col, a);
         rhombus(x, y, CELL - 1, mixc(GROUND, col, 12 + (int)(lang.mood[i] * 96.0f) + (vu[i] > 0.4f ? 12 : 0)), edge);
-        small_c(x, y + 9, SNAME[i], col, 0.7f);
-        small_c(x, y + 19, ELNAME[i], mixc(mixc(GROUND, col, 70), col, (int)(lang.mood[i] * 150.0f)), 0.58f);
+        txt(x - tw(SNAME[i]) / 2, y - 17, &FONT_XS, SNAME[i], col);
+        txt(x - tw(ELNAME[i]) / 2, y + 8, &FONT_XS, ELNAME[i], mixc(mixc(GROUND, col, 70), col, (int)(lang.mood[i] * 150.0f)));
         int w = 0;
         char sy[NSYL][3];
         for (int k = 0; k < NSYL; k++) { syllable(&p->s[k], sy[k]); w += tw(sy[k]) + (k < NSYL - 1 ? 5 : 0); }
@@ -452,10 +459,10 @@ static void paint_home(void)
             if (seen[i][k][0] != p->s[k].c || seen[i][k][1] != p->s[k].v) { seen[i][k][0] = p->s[k].c; seen[i][k][1] = p->s[k].v; chg_t[i][k] = now; }
             uint32_t age = now - chg_t[i][k];
             uint16_t c = p->muted ? DIM : age < 2500u ? mixc(RUST, INK, (int)(age * 256u / 2500u)) : INK;
-            txt(wx, y + -8, &FONT_XS, sy[k], c);
-            swx[i][k] = wx; swy[i] = y - 8;
+            txt(wx, y - 5, &FONT_XS, sy[k], c);
+            swx[i][k] = wx; swy[i] = y - 5;
             wx += tw(sy[k]);
-            if (k < NSYL - 1) { box(wx + 2, y + 0, 1, 1, SOFT); wx += 5; }
+            if (k < NSYL - 1) { box(wx + 2, y + 3, 1, 1, SOFT); wx += 5; }
         }
     }
     if (glow_at != 0xFFFFFFFFu && now - glow_ms < 1000u) {          /* the syllable crosses from the teacher's word to the listener's */
@@ -561,7 +568,8 @@ static void paint_edit(void)
 static void paint_ins(void)
 {
     static const char *const IK[4] = {"LEVEL", "TONE", "TALK", "EAR"};
-    static const char *const IC[4] = {"how loud it talks", "how bright it sounds", "how often it speaks", "how readily it learns"};
+    static const char *const IC[4] = {"HOW LOUD IT SOUNDS", "HOW BRIGHT IT SOUNDS", "", "HOW READILY IT LEARNS"};
+    static const char *const TC[NS] = {"", "ROUGH SAWS TO PURE SINES", "ROUND TO GRITTY", "SOFT TO GLASSY"};   /* what TALK does to each voice's sound */
     int n = ui.ins;
     uint16_t col = SCOL[n];
     spaced(8, 3, "INSTRUMENTS", INK, 2);
@@ -577,7 +585,31 @@ static void paint_ins(void)
         box(6, y, 228, 41, mixc(GROUND, col, 14));
         spaced(12, y + 4, IK[i], INK, 1); txt(226 - tw(s), y + 4, &FONT_XS, s, INK);
         box(12, y + 21, 216, 3, BAR); box(12, y + 21, v * 216 / 100, 3, col);
-        small_l(12, y + 33, IC[i], SOFT, 0.72f);
+        txt(12, y + 28, &FONT_XS, i == 2 ? (n == S_PIANO ? "SPOKEN TO SUNG" : TC[n]) : IC[i], SOFT);
+    }
+}
+
+/* ENV: how each voice pronounces its syllables. The same four cards as the instruments page, with the names of a speech's parts */
+static void paint_env(void)
+{
+    static const char *const EK[4] = {"ONSET", "CODA", "STRESS", "ECHO"};
+    static const char *const EC[4] = {"HOW SLOWLY A SYLLABLE OPENS", "HOW LONG IT TRAILS OFF", "THE FIRST SYLLABLE STANDS OUT", "HOW MUCH THE PIANO ECHOES"};
+    int n = ui.env;
+    uint16_t col = SCOL[n];
+    spaced(8, 3, "PRONUNCIATION", INK, 2);
+    for (int i = 0; i < NS; i++) {
+        int x = 8 + 57 * i;
+        if (i == n) { box(x, 20, 54, 16, mixc(GROUND, SCOL[i], 200)); spaced_c(x + 27, 22, SNAME[i], GROUND, 1); }
+        else { box(x, 34, 54, 2, BAR); spaced_c(x + 27, 22, SNAME[i], SOFT, 1); }
+    }
+    for (int i = 0; i < 4; i++) {
+        int v = lang.env[n][i];
+        char s[12]; num(s, (uint32_t)v);
+        int y = 42 + 45 * i;
+        box(6, y, 228, 41, mixc(GROUND, col, 14));
+        spaced(12, y + 4, EK[i], INK, 1); txt(226 - tw(s), y + 4, &FONT_XS, s, INK);
+        box(12, y + 21, 216, 3, BAR); box(12, y + 21, v * 216 / 100, 3, col);
+        if (env_k == i && plat_ms() - env_ms < 3000u) txt(12, y + 28, &FONT_XS, EC[i], SOFT);
     }
 }
 
@@ -646,7 +678,7 @@ static void draw(void)
     for (int b = 0; b < 2; b++) {
         cv_begin(240, 120, GROUND);
         band_o = -120 * b;
-        if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else if (ui.page == PG_INS) paint_ins(); else if (ui.page == PG_GLO) paint_glo(); else paint_home();
+        if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else if (ui.page == PG_INS) paint_ins(); else if (ui.page == PG_ENV) paint_env(); else if (ui.page == PG_GLO) paint_glo(); else paint_home();
         cv_blit(0, 120u * (uint32_t)b);
     }
 }
@@ -672,7 +704,7 @@ void app_frame(void)
         }
     }
     for (int i = 0; i < NS; i++) vu[i] *= 0.9f;
-    uint32_t lit = 0, bl = (frozen ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (ui.page == PG_FX ? 1u << B_FX : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u) | (ui.page == PG_INS ? 1u << B_SEL : 0u) | (ui.page == PG_GLO ? 1u << B_GLO : 0u);
+    uint32_t lit = 0, bl = (frozen ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (ui.page == PG_FX ? 1u << B_FX : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u) | (ui.page == PG_INS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u) | (ui.page == PG_GLO ? 1u << B_GLO : 0u);
     for (int i = 0; i < NT; i++) if (ui.fx_lat[i]) bl |= 1u << B_FX;
     if (ui.page == PG_FX) lit = fx_shown() | (fx_shown() ? 1u << FX_CLEAR : 0u);
     else if (ui.page == PG_HOME) for (int k = 0; k < NS; k++) if (vu[k] > 0.4f) lit |= 1u << WHITE[k];

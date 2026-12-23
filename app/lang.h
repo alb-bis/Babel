@@ -18,15 +18,17 @@ enum { V_U, V_O, V_A, V_E, V_I, NVOW };                 /* from dark to bright: 
 enum { M_LYDIAN, M_IONIAN, M_MIXOLYDIAN, M_DORIAN, M_AEOLIAN, M_PHRYGIAN, NMODE };   /* bright to dark: each differs by one note from the next */
 #define NSYL 3
 
-typedef struct { uint8_t c, v, deg, org; } syl_t;       /* org: the voice that coined it */
-typedef struct { syl_t s[NSYL]; uint8_t muted; } speaker_t;
+typedef struct { uint8_t c, v, deg, org, bor; } syl_t;  /* org: the voice that coined it; bor: its chord borrowed from the parallel mode a step darker (1) or brighter (2): modal interchange, the mark of a coinage */
+typedef struct { syl_t s[NSYL]; uint8_t muted, fixed; } speaker_t;   /* fixed: its word is written down and no longer changes */
 typedef struct {
     speaker_t sp[NS];
     uint8_t solve, coagula, ascendit, renovat;          /* 0..100; RENOVAT 0 = auto, 1..4 = PIANO, DRONE, SUB, PAD */
     uint8_t base_mode, mode, holder;
     float mood[NS];                                      /* 0..1 each: how far each humour has taken over */
     uint8_t ins[NS][4];                                  /* per voice: LEVEL, TONE, TALK, EAR (0..100) */
+    uint8_t env[NS][4];                                  /* per voice: ONSET, CODA, STRESS, CADENCE (0..100) */
     uint32_t slot, rnd, held;
+    float cx;                                            /* how complex the language has grown, 0..1: a coinage adds, a learned syllable levels it, and it erodes by itself */
 } lang_t;
 
 enum { EV_NONE, EV_LEARN, EV_KEEP, EV_SAME, EV_COIN, EV_MODE, EV_QUIET };
@@ -62,13 +64,20 @@ static const int8_t ALLOW_N[NS] = {7, 7, 2, 6};
 static const int8_t ALLOW[NS][7] = {{0, 1, 2, 3, 4, 5, 6}, {0, 1, 2, 3, 4, 5, 6}, {0, 4}, {0, 2, 3, 4, 5, 6}};
 
 /* the pitch classes a voice sounds on a syllable: the first ones are its own, the rest (n_own..) it may do without */
-static int voice_pcs(int who, int mode, int deg, uint8_t *pc, int *n_own)
+/* the piano's chords grow with the language: plain (root, fifth, octave), open with a ninth, rootless chords of three (3rd 5th 7th), and of four (with the 9th) */
+static const int8_t PN_LV[4][4] = {{0, 4, 7, 0}, {0, 4, 8, 7}, {2, 4, 6, 0}, {2, 4, 6, 8}};
+static const uint8_t PN_N[4] = {3, 4, 3, 4};
+static int pn_level;                                     /* 0..3, from the language's complexity */
+static float lang_cx_start = 0.0f;                      /* tests only: the complexity a new language starts with */
+static float lang_complexity(const lang_t *g) { return g->cx; }
+static int bmode(int mode, int bor) { return bor == 1 ? (mode + 1 < NMODE ? mode + 1 : mode) : bor == 2 ? (mode > 0 ? mode - 1 : mode) : mode; }
+static int voice_pcs(int who, int mode, int deg, uint8_t *pc, int *n_own, int vs, int bor)
 {
     int n = 0;
     if (who == S_PAD) { for (int k = 0; k < 4; k++) pc[n++] = (uint8_t)pc_of(who, mode, deg + 2 * k); *n_own = 3; }   /* the triad is its own, the seventh it may do without */
     else if (who == S_SUB) { pc[n++] = (uint8_t)pc_of(who, mode, deg); *n_own = 1; }
     else if (who == S_DRONE) { pc[n++] = (uint8_t)pc_of(who, mode, deg); pc[n++] = (uint8_t)pc_of(who, mode, deg + 4); *n_own = 1; }
-    else { pc[n++] = (uint8_t)pc_of(who, mode, deg); pc[n++] = (uint8_t)pc_of(who, mode, deg + 4); pc[n++] = (uint8_t)pc_of(who, mode, deg + 7); *n_own = 1; }
+    else { (void)vs; for (int k = 0; k < PN_N[pn_level]; k++) pc[n++] = (uint8_t)pc_of(who, bmode(mode, bor), deg + PN_LV[pn_level][k]); *n_own = 1; }
     return n;
 }
 static int clash_pc(int a, int b) { int d = (a - b + 12) % 12; if (d > 6) d = 12 - d; return d == 1 || d == 6; }   /* a minor second or a tritone */
@@ -84,10 +93,10 @@ static const syl_t *csyl_at(const lang_t *g, int who, int vs) { return &g->sp[wh
 static int clashes(const lang_t *g, int mode, int who, int deg, int pos)
 {
     uint8_t a[8], b[8]; int oa, ob;
-    voice_pcs(who, mode, deg, a, &oa);
+    voice_pcs(who, mode, deg, a, &oa, pos, csyl_at(g, who, pos)->bor);
     for (int o = 0; o < NS; o++) {
         if (o == who || g->sp[o].muted) continue;
-        voice_pcs(o, mode, csyl_at(g, o, pos)->deg, b, &ob);
+        voice_pcs(o, mode, csyl_at(g, o, pos)->deg, b, &ob, pos, csyl_at(g, o, pos)->bor);
         for (int i = 0; i < oa; i++) for (int j = 0; j < ob; j++) if (clash_pc(a[i], b[j])) return 1;
     }
     return 0;
@@ -162,13 +171,13 @@ static int near_allowed(int who, int deg)
 static void lang_reset(lang_t *g, uint32_t seed)
 {
     uint8_t keep[5] = {g->solve, g->coagula, g->ascendit, g->renovat, g->base_mode};
-    uint8_t kins[NS][4]; memcpy(kins, g->ins, sizeof kins);
+    uint8_t kins[NS][4], kenv[NS][4]; memcpy(kins, g->ins, sizeof kins); memcpy(kenv, g->env, sizeof kenv);
     memset(g, 0, sizeof *g);
-    memcpy(g->ins, kins, sizeof kins);
+    memcpy(g->ins, kins, sizeof kins); memcpy(g->env, kenv, sizeof kenv);
     g->solve = keep[0]; g->coagula = keep[1]; g->ascendit = keep[2]; g->renovat = keep[3]; g->base_mode = keep[4];
     g->rnd = seed ? seed : 0x9E3779B9u;
     for (int i = 0; i < 8; i++) lr_next(g);
-    g->mode = g->base_mode;
+    g->mode = g->base_mode; g->cx = lang_cx_start; pn_level = g->cx < 0.2f ? 0 : g->cx < 0.4f ? 1 : g->cx < 0.7f ? 2 : 3;
     for (int w = 0; w < NS; w++)
         for (int p = 0; p < NSYL; p++) {
             syl_t *y = &g->sp[w].s[p];
@@ -205,11 +214,11 @@ static void lang_talk(lang_t *g, int t, event_t *ev)
 {
     float S = g->solve * 0.01f, G = g->coagula * 0.01f, tw[NS], lw[NS];
     if (t < 0) {
-        for (int i = 0; i < NS; i++) tw[i] = g->sp[i].muted ? 0.0f : (0.15f + (WET[i] ? 0.15f : 0.45f) + (i == g->holder ? 0.9f : 0.0f)) * (float)g->ins[i][2] * 0.02f;
+        for (int i = 0; i < NS; i++) tw[i] = g->sp[i].muted ? 0.0f : (0.15f + (WET[i] ? 0.15f : 0.45f) + (i == g->holder ? 0.9f : 0.0f));
         t = pickw(g, tw);
     }
     if (t < 0 || g->sp[t].muted) return;
-    for (int i = 0; i < NS; i++) lw[i] = (i == t || g->sp[i].muted) ? 0.0f : (0.15f + G * (WET[i] ? 1.0f : 0.3f)) * (float)g->ins[i][3] * 0.02f;
+    for (int i = 0; i < NS; i++) lw[i] = (i == t || g->sp[i].muted || g->sp[i].fixed) ? 0.0f : (0.15f + G * (WET[i] ? 1.0f : 0.3f)) * (float)g->ins[i][3] * 0.02f;
     lw[OPP[t]] = 0.0f;                                      /* the humour across the wheel is not even addressed: it resists, so nothing passes (and nothing is shown) */
     int l = pickw(g, lw);
     if (l < 0) return;
@@ -234,7 +243,8 @@ static const int SEASON_SLOTS = 19;                      /* a humour holds the p
 /* once a slot: the prestige, the mood, a conversation, a coined word, and, at the end of a word, a step of the mode */
 static void lang_slot(lang_t *g, float slot_s, event_t *ev)
 {
-    if (ev) memset(ev, 0, sizeof *ev);
+    event_t loc; if (!ev) ev = &loc;
+    memset(ev, 0, sizeof *ev);
     int pos = (int)(g->slot % NSYL);
     g->slot++;
     if (g->renovat == 0) g->holder = (uint8_t)((g->slot / (uint32_t)SEASON_SLOTS) % NS);
@@ -249,10 +259,10 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
     if (lr_f(g) > 0.5f - 0.4f * g->coagula * 0.01f) { if (ev) { ev->kind = EV_QUIET; ev->at = g->slot; } }
     else lang_talk(g, -1, ev);
     {   int h = lr_n(g, NS);                              /* a voice coins a syllable of its own; the one with the prestige never stops changing */
-        if (!g->sp[h].muted && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f) + (h == g->holder ? 0.25f : h == OPP[g->holder] ? 0.12f : 0.0f)) {
+        if (!g->sp[h].muted && !g->sp[h].fixed && lr_f(g) < 0.05f * S * (HOT[h] ? 1.0f : 0.3f) + (h == g->holder ? 0.25f : h == OPP[g->holder] ? 0.12f : 0.0f)) {
             int q = lr_n(g, NSYL); syl_t *y = &g->sp[h].s[q];
             if (lr_n(g, 2)) y->c = DIA_C[h][lr_n(g, 3)]; else y->v = DIA_V[h][lr_n(g, 2)];
-            y->org = (uint8_t)h;
+            y->org = (uint8_t)h; y->bor = HOT[h] ? 2 : 1;                 /* a coinage borrows its colour from a neighbouring mode: brighter from the hot humours, darker from the cold */
             repair_all(g, g->mode);
             if (ev && ev->kind != EV_LEARN) { ev->kind = EV_COIN; ev->from = ev->to = (uint8_t)h; ev->pos = (uint8_t)q; ev->c = y->c; ev->v = y->v; }
         }
@@ -273,6 +283,13 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
             if (ev && ev->kind == EV_NONE) { ev->kind = EV_MODE; ev->mode = g->mode; ev->at = g->slot; }
         }
     }
+    {   /* the language's complexity: a coined syllable adds to it, a learned one levels it, and it erodes slowly; the piano's chords follow it */
+        g->cx += (ev->kind == EV_COIN ? 0.20f : 0.0f) - (ev->kind == EV_LEARN ? 0.07f : 0.0f) - 0.02f * slot_s / 60.0f;
+        if (g->cx < 0.0f) g->cx = 0.0f;
+        if (g->cx > 1.0f) g->cx = 1.0f;
+        int lv = g->cx < 0.2f ? 0 : g->cx < 0.4f ? 1 : g->cx < 0.7f ? 2 : 3;
+        if (lv != pn_level) { pn_level = lv; repair_all(g, g->mode); }
+    }
 }
 
 /* the notes a voice sounds in a slot (midi): its own first, then the ones it may add that clash with nobody; returns how many */
@@ -280,22 +297,30 @@ static int lang_notes(const lang_t *g, int who, int pos, int *out)
 {
     int vs = (int)(g->slot % NVS);                          /* pos is vs % NSYL */
     (void)pos;
-    uint8_t pc[8]; int own, deg = csyl_at(g, who, vs)->deg, n = voice_pcs(who, g->mode, deg, pc, &own), k = 0;
-    static const int8_t ADD[NS][4] = {{0, 4, 7, 0}, {0, 4, 0, 0}, {0, 0, 0, 0}, {0, 2, 4, 6}};
+    uint8_t pc[8]; int own, deg = csyl_at(g, who, vs)->deg, n = voice_pcs(who, g->mode, deg, pc, &own, vs, csyl_at(g, who, vs)->bor), k = 0;
+    static const int8_t ADD[NS][4] = {{0, 0, 0, 0}, {0, 4, 0, 0}, {0, 0, 0, 0}, {0, 2, 4, 6}};
+    uint8_t ok_pc[8] = {1, 1, 1, 1, 1, 1, 1, 1};
     for (int i = 0; i < n; i++) {
         int ok = 1;
         if (i >= own) {
             for (int o = 0; o < NS && ok; o++) {
                 if (o == who || g->sp[o].muted) continue;
-                uint8_t b[8]; int ob; voice_pcs(o, g->mode, csyl_at(g, o, vs)->deg, b, &ob);
+                uint8_t b[8]; int ob; voice_pcs(o, g->mode, csyl_at(g, o, vs)->deg, b, &ob, vs, csyl_at(g, o, vs)->bor);
                 for (int j = 0; j < ob; j++) if (clash_pc(pc[i], b[j])) { ok = 0; break; }
             }
         }
+        if (ok && who == S_PIANO && i >= own)               /* the piano's own notes must not clash among themselves either */
+            for (int j = 0; j < i && ok; j++) if (ok_pc[j] && (pn_level >= 2 ? ((pc[i] - pc[j] + 12) % 12 == 1 || (pc[j] - pc[i] + 12) % 12 == 1) : clash_pc(pc[i], pc[j]))) ok = 0;
+        ok_pc[i] = (uint8_t)ok;
         if (ok) {
-            int m = midi_of(who, g->mode, deg + ADD[who][i]);
+            int m = midi_of(who, who == S_PIANO ? bmode(g->mode, csyl_at(g, who, vs)->bor) : g->mode, deg + (who == S_PIANO ? PN_LV[pn_level][i] : ADD[who][i]));
             if (who == S_PIANO && m > 92) m -= 12;
             out[k++] = m;
         }
+    }
+    if (who == S_PIANO && k < 3) {                           /* a chord stripped to a dyad falls back to root, fifth and octave */
+        static const int8_t FB[3] = {0, 4, 7}; k = 0;
+        for (int i = 0; i < 3; i++) { int m = midi_of(who, g->mode, deg + FB[i]); if (m > 92) m -= 12; out[k++] = m; }
     }
     return k;
 }

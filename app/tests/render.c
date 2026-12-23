@@ -21,7 +21,10 @@ int main(int c, char **v)
     { const char *e = getenv("FXMASK"); if (e) for (int i = 0; i < NT; i++) fx_mask[i] = (uint32_t)strtoul(e, 0, 0);
       e = getenv("FXAM"); if (e) for (int i = 0; i < NT; i++) for (int k = 0; k < NAM; k++) fx_am[i][k] = (uint8_t)atoi(e); }
     { const char *dg = getenv("DBGOFF"); if (dg) dbg_off = (uint8_t)atoi(dg); }
-    reset_req = seed | 1u;
+    { const char *sn = getenv("PNSND"); if (sn) lang.ins[S_PIANO][2] = (uint8_t)(atoi(sn) ? 100 : 0); }
+    { const char *ev = getenv("ENVV"); if (ev) { int a, b, c2, d; if (sscanf(ev, "%d,%d,%d,%d", &a, &b, &c2, &d) == 4) for (int i = 0; i < NS; i++) { lang.env[i][0] = (uint8_t)a; lang.env[i][1] = (uint8_t)b; lang.env[i][2] = (uint8_t)c2; lang.env[i][3] = (uint8_t)d; } } }
+    { const char *jz = getenv("CXSTART"); if (jz) lang_cx_start = (float)atof(jz); }
+    { const char *fv = getenv("FIXV"); if (fv) { engine_reset(seed | 1u); for (int i = 0; i < NS; i++) if (atoi(fv) >> i & 1) lang.sp[i].fixed = 1; } else reset_req = seed | 1u; }
     int n = (int)(secs * SR);
     int16_t *buf = malloc((size_t)n * 4);
     double e = 0, pk = 0;

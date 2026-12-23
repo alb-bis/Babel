@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.3.5.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.4.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -41,6 +41,7 @@ time, so the harmony is always close to what came before.
 | PRESET | On HOME: jumps at once to the next or previous humour, skipping the one before; its name shows at the top for two seconds, and the piano plays one of that humour's five figures |
 | SELECT | Speed (length of a step, 4 to 16 s) |
 | SEL | The instruments page (below) |
+| ENV | The pronunciation page (below) |
 | GLO | Diagnostics: CPU load with a history, peak, xruns, draw time, switches to turn each block off, including the drone's saws, sines and noise (SELECT picks it, K1 toggles), the number of drone layers sounding, step length, mode, how different the words are, the four humours |
 | ALGORITHM | Colour of the modes: turns the four humours' modes together (Lydian to Phrygian) |
 | FX | The FX page (below) |
@@ -62,8 +63,8 @@ K1-K4 set RUNAWAY, RISE, ORBIT and SWELL for that voice. The page also shows the
 The **EDIT** page is the room, a plate reverb: for each voice SEND, TONE, PRE (pre-delay) and PAN, and for the room itself SIZE, DAMP,
 WIDTH and RETURN (SELECT chooses the voice or ROOM). The melancholic and phlegmatic moods lengthen the room.
 
-The **SEL** page shows one instrument at a time (SELECT picks it): LEVEL, TONE (a low-pass for that voice), TALK (how readily it speaks up)
-and EAR (how readily it listens and learns).
+The **SEL** page shows one instrument at a time (SELECT picks it): LEVEL, TONE (a low-pass for that voice), TALK (the voice's timbre)
+and EAR (how readily it listens and learns). TALK is the voice's timbre: PIANO switches from the grand (spoken) to the Rhodes (sung); DRONE goes from rough saws to pure sines, SUB from round to gritty, PAD from soft to glassy.
 
 The prestige changes in AUTO about every two and a half minutes, and a humour takes one to two minutes to take over. The bar answers
 as soon as K4 is turned; the sound follows slowly.
@@ -73,6 +74,12 @@ others, and it never stops changing its own word (it coins a syllable every coup
 the prestige is fixed. The humour across the wheel (PIANO and SUB, DRONE and PAD) never gives way to the other, so at least two words always stay apart.
 
 The piano's figure takes the character of the humour that leads: sanguine bounces bright and quick, choleric hammers its root an octave down, melancholic is low and slow, phlegmatic is a soft arpeggio. Each humour has five related figures, and every time it takes the lead again it plays a different one.
+
+The **ENV** page is how each voice pronounces its syllables (SELECT picks the voice, K1-K4 the card): **ONSET** (how slowly a syllable opens), **CODA** (how long it trails off), **STRESS** (the first syllable of a word stands out, the others give way) and **ECHO** (a stereo delay for the piano, the only voice it acts on). Turn a knob and its card explains itself. At the starting values (ONSET 50, CODA 50, STRESS 0, ECHO 0) nothing changes.
+
+## Complexity
+
+The language starts simple and grows more complex as it coins syllables: a new coinage adds 20%, each syllable learned takes 7% away, and 2% a minute fade by themselves, so languages simplify as well as complicate (PRESET takes 40% off at once). The **COMPLEXITY** bar at the top right of HOME shows it. It shapes the piano: at first it plays arpeggio figures (root, fifth and octave; then an open add9), later rolled jazz chords (rootless 3-5-7, then 3-5-7-9). A newly coined syllable borrows its chord from the parallel mode, darker or brighter (modal interchange), and carries it from voice to voice.
 
 ## The drone
 
@@ -95,7 +102,7 @@ python3 base/tools/build.py app --host          # the host simulator
 
 GPL-3.0-only (see `LICENSE`). Built on [fm1-base](https://github.com/charlesvestal/fm1-base).
 
-- Piano: a note of the Kawai grand from the Versilian Community Sample Library (CC0), cleaned of noise.
+- Piano: a note of the Kawai grand from the Versilian Community Sample Library (CC0), cleaned of noise; and a Rhodes note (`app/pn_rhodes.h`, from a sample pack found online, licence still to be verified before any public release).
 - FX page and the echo and room: from [Sunnn](https://github.com/alb-bis/Sunnn) (`app/fx.h`, `app/echo.h`, MPL-2.0), which took them from Submerged and MemCard.
 - Drone: new code, inspired by the CHOIR, PARTIALS and BREATH voices of
   [frasil](https://github.com/styvesgoupil/frasil) by styvesgoupil (MPL-2.0). No code is copied from it.
