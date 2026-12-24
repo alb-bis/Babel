@@ -4,7 +4,7 @@
 #include "engine.h"
 #include "jost.h"
 
-#define SAVE_MAGIC 0x42424C38u           /* "BBL8" */
+#define SAVE_MAGIC 0x42424C39u           /* "BBL9" */
 typedef struct {
     uint32_t magic;
     uint8_t speed, pad[3];
@@ -15,7 +15,7 @@ typedef struct {
 static save_t save;
 static uint32_t boots;
 
-enum { PG_HOME, PG_FX, PG_EDIT, PG_INS, PG_GLO, PG_ENV, PG_SING, PG_TOWER };
+enum { PG_HOME, PG_FX, PG_EDIT, PG_INS, PG_GLO, PG_ENV, PG_SING, PG_TOWER, PG_LFO };
 #define FX_TAP 250u
 #define FX_CLEAR NFX
 #define FX_ALL NT
@@ -167,7 +167,8 @@ static void input(void)
     if (down >> B_SEQ & 1u) { if (ui.page != PG_TOWER) page(PG_TOWER); else if (!tw_out) tw_out = plat_ms() | 1u; }   /* SEQ shows the tower and asks; pressed again the tower and its words fade, and the languages are scattered: a new world, with new words, fading in */
     if (down >> B_SEL & 1u) page(ui.page == PG_INS ? PG_HOME : PG_INS);
     if (down >> B_ENV & 1u) page(ui.page == PG_ENV ? PG_HOME : PG_ENV);
-    if (down >> B_ARP & 1u) { if (ui.page != PG_SING) page(PG_SING); else lang.arp[0] = (uint8_t)((lang.arp[0] + 1) % 3); }   /* ARP opens SINGING; pressed there it goes round: off, babble, chant */
+    if (down >> B_LFO & 1u) page(ui.page == PG_LFO ? PG_HOME : PG_LFO);
+    if (down >> B_ARP & 1u) { if (ui.page != PG_SING) page(PG_SING); }   /* ARP opens SINGING; pressed there it goes round: off, babble, chant */
     if (down >> B_GLO & 1u) { if (ui.page == PG_GLO) page(PG_HOME); else { page(PG_GLO); glo_peak = 0; glo_dmax = 0; } }
     if (down >> B_PLAY & 1u) {
         playing = !playing;
@@ -196,6 +197,7 @@ static void input(void)
         else if (ui.page == PG_FX) {
             for (int t = 0; t < NT; t++) if (ui.fx_to == t || ui.fx_to == FX_ALL) fx_am[t][i] = (uint8_t)clamp((int32_t)fx_am[t][i] + 2 * e, 0, 100);
         } else if (ui.page == PG_EDIT) rvp[ui.ed][i] = (uint8_t)clamp((int32_t)rvp[ui.ed][i] + 2 * e, 0, 100);
+        else if (ui.page == PG_LFO) { if (i < 3) lang.lfo[i + 1] = (uint8_t)clamp((int32_t)lang.lfo[i + 1] + 2 * e, 0, 100); }
         else if (ui.page == PG_SING) { if (i < 3) lang.arp[i + 1] = (uint8_t)clamp((int32_t)lang.arp[i + 1] + 2 * e, 0, 100); }
         else if (ui.page == PG_ENV) { lang.env[ui.env][i] = (uint8_t)clamp((int32_t)lang.env[ui.env][i] + 2 * e, 0, 100); env_k = (uint8_t)i; env_ms = plat_ms(); }
         else if (ui.page == PG_INS) lang.ins[ui.ins][i] = ui.ins == S_PIANO && i == 2 ? (uint8_t)(e > 0 ? 100 : 0) : (uint8_t)clamp((int32_t)lang.ins[ui.ins][i] + 2 * e, 0, 100);   /* the piano's TALK is a switch: grand or Rhodes */
@@ -215,6 +217,8 @@ static void input(void)
         else if (ui.page == PG_GLO) ui.glo_cur = (uint8_t)((ui.glo_cur + 9 + (e > 0 ? 1 : 8)) % 9);
         else if (ui.page == PG_INS) ui.ins = (uint8_t)((ui.ins + NS + (e > 0 ? 1 : -1)) % NS);
         else if (ui.page == PG_ENV) ui.env = (uint8_t)((ui.env + NS + (e > 0 ? 1 : -1)) % NS);
+        else if (ui.page == PG_LFO) lang.lfo[0] = (uint8_t)((lang.lfo[0] + 3 + (e > 0 ? 1 : -1)) % 3);
+        else if (ui.page == PG_SING) lang.arp[0] = (uint8_t)((lang.arp[0] + 3 + (e > 0 ? 1 : -1)) % 3);
         else if (ui.page == PG_EDIT) ui.ed = (uint8_t)((ui.ed + NS + 1 + (e > 0 ? 1 : -1)) % (NS + 1));
         else speed = (uint8_t)clamp((int32_t)speed + e * 2, 0, 100);
     }
@@ -652,6 +656,44 @@ static void paint_env(void)
 }
 
 /* SINGING: the piano sings its word. Rows are the notes of the chord (over one to three octaves), columns are the steps of the slot, scrolling past the step just sung */
+static void paint_lfo(void)
+{
+    static const char *const MN[3] = {"PITCH", "TONE", "PAN"};
+    static const char *const SK[3] = {"RATE", "DEPTH", "SPREAD"};
+    static const char *const SC[3] = {"HOW SLOWLY SPEECH RISES, FALLS", "HOW STRONGLY THE VOICE LEANS", "HOW OUT OF STEP THE VOICES ARE"};
+    static const char *const TC[3] = {"THE TUNE OF A QUESTION", "THE VOICE OPENS AND CLOSES", "THE SPEAKERS WALK THE ROOM"};
+    uint16_t col = SCOL[S_PIANO];
+    spaced(8, 3, "INTONATION", INK, 2);
+    int x = 232;
+    for (int m = 2; m >= 0; m--) {                                              /* the three things it can lean, the current one lit */
+        int w = tw(MN[m]) + 8; x -= w;
+        if (m == lang.lfo[0]) { box(x, 2, w, 14, mixc(GROUND, col, 200)); txt(x + 4, 4, &FONT_XS, MN[m], GROUND); }
+        else txt(x + 4, 4, &FONT_XS, MN[m], SOFT);
+        x -= 3;
+    }
+    box(8, 20, 224, 1, BAR);
+    float ph = lfo_view, dep = (float)lang.lfo[2] * 0.01f;
+    for (int v = 0; v < 4; v++) {                                               /* one trace for every voice, each a little behind the one before */
+        int py = 0;
+        for (int px = 0; px < 190; px += 2) {
+            float u = wrap1(ph - (float)px * 0.004f + (float)v * (float)lang.lfo[3] * 0.0025f);
+            int yy = 58 + (v - 2) * 5 + (int)(fm_sin_turns(u) * dep * 14.0f);
+            if (px) { int y0 = py < yy ? py : yy, y1 = py < yy ? yy : py; box(34 + px, y0, 2, y1 - y0 + 1, SCOL[v]); } else box(34, yy, 2, 1, SCOL[v]);
+            py = yy;
+        }
+    }
+    txt(34, 90, &FONT_XS, TC[lang.lfo[0]], SOFT);
+    for (int i = 0; i < 3; i++) {
+        int v = lang.lfo[i + 1];
+        char s[12]; num(s, (uint32_t)v);
+        int y = 106 + 45 * i;
+        box(6, y, 228, 41, mixc(GROUND, col, 14));
+        spaced(12, y + 4, SK[i], INK, 1); txt(226 - tw(s), y + 4, &FONT_XS, s, INK);
+        box(12, y + 21, 216, 3, BAR); box(12, y + 21, v * 216 / 100, 3, col);
+        txt(12, y + 28, &FONT_XS, SC[i], SOFT);
+    }
+}
+
 static void paint_sing(void)
 {
     static const char *const MN[3] = {"OFF", "BABBLE", "CHANT"};
@@ -900,7 +942,7 @@ static void draw(void)
         cv_begin(240, 120, GROUND);
         band_o = -120 * b;
         fade_k = it >= 0 ? intro_home_fade(it) : tk;
-        if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else if (ui.page == PG_INS) paint_ins(); else if (ui.page == PG_ENV) paint_env(); else if (ui.page == PG_SING) paint_sing(); else if (ui.page == PG_TOWER) paint_tower(); else if (ui.page == PG_GLO) paint_glo(); else paint_home();
+        if (ui.page == PG_FX) paint_fx(); else if (ui.page == PG_EDIT) paint_edit(); else if (ui.page == PG_INS) paint_ins(); else if (ui.page == PG_ENV) paint_env(); else if (ui.page == PG_SING) paint_sing(); else if (ui.page == PG_LFO) paint_lfo(); else if (ui.page == PG_TOWER) paint_tower(); else if (ui.page == PG_GLO) paint_glo(); else paint_home();
         fade_k = 0;
         if (it >= 0) paint_intro(it);
         cv_blit(0, 120u * (uint32_t)b);
@@ -928,7 +970,7 @@ void app_frame(void)
         }
     }
     for (int i = 0; i < NS; i++) vu[i] *= 0.9f;
-    uint32_t lit = 0, bl = (frozen ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (ui.page == PG_FX ? 1u << B_FX : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u) | (ui.page == PG_INS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u) | (ui.page == PG_SING || lang.arp[0] ? 1u << B_ARP : 0u) | (ui.page == PG_TOWER ? 1u << B_SEQ : 0u) | (ui.page == PG_GLO ? 1u << B_GLO : 0u);
+    uint32_t lit = 0, bl = (frozen ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (ui.page == PG_FX ? 1u << B_FX : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u) | (ui.page == PG_INS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u) | (ui.page == PG_SING || lang.arp[0] ? 1u << B_ARP : 0u) | (ui.page == PG_TOWER ? 1u << B_SEQ : 0u) | (ui.page == PG_LFO || lang.lfo[2] ? 1u << B_LFO : 0u) | (ui.page == PG_GLO ? 1u << B_GLO : 0u);
     for (int i = 0; i < NT; i++) if (ui.fx_lat[i]) bl |= 1u << B_FX;
     if (ui.page == PG_FX) lit = fx_shown() | (fx_shown() ? 1u << FX_CLEAR : 0u);
     else if (ui.page == PG_HOME) for (int k = 0; k < NS; k++) if (vu[k] > 0.4f) lit |= 1u << WHITE[k];

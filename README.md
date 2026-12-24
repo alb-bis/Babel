@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.6.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.7.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -42,7 +42,8 @@ time, so the harmony is always close to what came before.
 | SELECT | Speed (length of a step, 4 to 16 s) |
 | SEL | The instruments page (below) |
 | ENV | The pronunciation page (below) |
-| ARP | The singing page (below); pressed again on the page it goes round off, BABBLE, CHANT |
+| LFO | The intonation page (below): the speech's own melody, swaying pitch, tone or pan |
+| ARP | The singing page (below); SELECT goes round off, BABBLE, CHANT |
 | GLO | Diagnostics: CPU load with a history, peak, xruns, draw time, switches to turn each block off, including the drone's saws, sines and noise (SELECT picks it, K1 toggles), the number of drone layers sounding, step length, mode, how different the words are, the four humours |
 | ALGORITHM | Colour of the modes: turns the four humours' modes together (Lydian to Phrygian) |
 | FX | The FX page (below) |
@@ -88,7 +89,9 @@ When a voice speaks, the syllable travels across the wheel and the listener may 
 
 **Visits to the neighbouring mode.** Four in ten coinages send the whole ensemble to the neighbouring mode (darker or brighter, by the humour that coined) for 45 seconds, then back; the mode's name at the top of the home follows. The humour opposite the dominant coins twice as often as it would otherwise. As the language grows more complex, the piano's chords are rolled less and less, and at the top they sound together.
 
-**Singing.** ARP opens the SINGING page, where the piano stops playing its word as a figure or a chord and sings it, syllable after syllable, over the whole slot. BABBLE sings the syllables out of order, like a child trying out sounds; CHANT sings them in order, like a litany. The screen draws the chord's notes as rows and the steps of the slot as columns, scrolling past the step just sung. PACE is how fast the syllables tumble, RANGE how far the voice reaches (one to three octaves), GROWTH how much a growing language quickens the flow. Black key on the piano mutes it as ever.
+**Singing.** ARP opens the SINGING page, where the piano stops playing its word as a figure or a chord and sings it, syllable after syllable, over the whole slot. BABBLE sings the syllables out of order, like a child trying out sounds; CHANT sings them in order, like a litany. The screen draws the chord's notes as rows and the steps of the slot as columns, scrolling past the step just sung. PACE is how fast the syllables tumble, RANGE how far the voice reaches (one to three octaves), GROWTH how much a growing language quickens the flow. SELECT turns between OFF, BABBLE and CHANT. Black key on the piano mutes it as ever.
+
+**Intonation.** LFO opens INTONATION, the melody that speech carries above its words. One very slow wave leans all four voices, each a little behind the one before: SELECT chooses what it leans, PITCH (the tune of a question, up to 35 cents either way), TONE (the voice opens and closes) or PAN (the speakers walk the room). RATE is how slowly it rises and falls, DEPTH how strongly the voices lean (0 is off), SPREAD how far out of step the voices are.
 
 **Who rules in AUTO.** The wheel of humours turns every 19 steps (about two and a half minutes at the default speed) and now starts at a humour of each world's own, not always the piano; when another humour rules it opens most of the words, so the teaching follows the prestige. The intro keeps its own clock (it counts only the time of the frames it was drawn in, so a stall or a jump of the platform clock at start cannot eat it), ignores keys for its first second and a half and knobs altogether, so that a key held or an unsteady pot at power-on cannot cut it short; any key afterwards skips it.
 

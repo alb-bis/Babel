@@ -27,6 +27,7 @@ typedef struct {
     float mood[NS];                                      /* 0..1 each: how far each humour has taken over */
     uint8_t ins[NS][4];                                  /* per voice: LEVEL, TONE, TALK, EAR (0..100) */
     uint8_t arp[4];                                      /* SINGING: how the piano sings its word: 0 off, 1 babble, 2 chant; then PACE, RANGE, GROWTH (0..100) */
+    uint8_t lfo[4];                                      /* INTONATION: what the speech's melody sways (0 pitch, 1 tone, 2 pan), then RATE, DEPTH, SPREAD (0..100) */
     uint8_t env[NS][4];                                  /* per voice: ONSET, CODA, STRESS, CADENCE (0..100) */
     uint32_t slot, rnd, held;
     uint8_t hoff;                                        /* AUTO's wheel starts at a humour of the world's own, not always the piano */
@@ -195,9 +196,9 @@ static int near_allowed(int who, int deg)
 static void lang_reset(lang_t *g, uint32_t seed)
 {
     uint8_t keep[5] = {g->solve, g->coagula, g->ascendit, g->renovat, g->base_mode};
-    uint8_t kins[NS][4], kenv[NS][4], karp[4]; memcpy(kins, g->ins, sizeof kins); memcpy(kenv, g->env, sizeof kenv); memcpy(karp, g->arp, sizeof karp);
+    uint8_t kins[NS][4], kenv[NS][4], karp[4], klfo[4]; memcpy(klfo, g->lfo, sizeof klfo); memcpy(kins, g->ins, sizeof kins); memcpy(kenv, g->env, sizeof kenv); memcpy(karp, g->arp, sizeof karp);
     memset(g, 0, sizeof *g);
-    memcpy(g->ins, kins, sizeof kins); memcpy(g->env, kenv, sizeof kenv); memcpy(g->arp, karp, sizeof karp);
+    memcpy(g->ins, kins, sizeof kins); memcpy(g->env, kenv, sizeof kenv); memcpy(g->arp, karp, sizeof karp); memcpy(g->lfo, klfo, sizeof klfo);
     g->solve = keep[0]; g->coagula = keep[1]; g->ascendit = keep[2]; g->renovat = keep[3]; g->base_mode = keep[4];
     g->rnd = seed ? seed : 0x9E3779B9u;
     for (int i = 0; i < 8; i++) lr_next(g);

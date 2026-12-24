@@ -15,7 +15,7 @@
 
 #define SR 22050.0f
 
-static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN, .arp = {0, 60, 50, 50},
+static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN, .arp = {0, 60, 50, 50}, .lfo = {0, 35, 0, 50},
     .ins = {{50, 100, 0, 50}, {50, 100, 50, 50}, {50, 100, 0, 50}, {50, 100, 50, 50}},
     .env = {{50, 50, 0, 0}, {50, 50, 0, 0}, {50, 50, 0, 0}, {50, 50, 0, 0}}};   /* ENV: ONSET, CODA, STRESS, CADENCE. TALK: the grand, saws and sines in balance, round, a moderate shimmer */
 static event_t event;
@@ -99,6 +99,23 @@ static void mood_apply(void)
     }
 }
 
+/* ---- INTONATION: one slow wave, a little out of step for every voice, leaning the pitch, the tone or the pan of each */
+static float lfo_ph, lfo_vm[4] = {1.0f, 1.0f, 1.0f, 1.0f}, lfo_tm[4] = {1.0f, 1.0f, 1.0f, 1.0f}, lfo_gl[4] = {1.0f, 1.0f, 1.0f, 1.0f}, lfo_gr[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+static volatile float lfo_view;                          /* the wave's phase, for the page to draw */
+static uint32_t lfo_n;
+static void lfo_run(void)                                /* every 16 samples */
+{
+    float dep = (float)lang.lfo[2] * 0.01f;
+    lfo_ph = wrap1(lfo_ph + 0.1f * fm_exp2f((float)lang.lfo[1] * 0.06f) * (16.0f / SR)); lfo_view = lfo_ph;
+    for (int i = 0; i < 4; i++) {
+        float l = dep > 0.0f ? fm_sin_turns(wrap1(lfo_ph + (float)i * (float)lang.lfo[3] * 0.0025f)) * dep : 0.0f;
+        lfo_vm[i] = lang.lfo[0] == 0 ? 1.0f + 0.0202f * l : 1.0f;                           /* pitch: up to 35 cents either way */
+        lfo_tm[i] = lang.lfo[0] == 1 ? fm_exp2f(-3.5f * (0.5f + 0.5f * l)) : 1.0f;          /* tone: from open to muffled */
+        float p = lang.lfo[0] == 2 ? l : 0.0f, ap = p < 0.0f ? -p : p;                      /* pan: the voice walks across the room */
+        lfo_gl[i] = (1.0f - fm_maxf(p, 0.0f)) * (1.0f + 0.4f * ap); lfo_gr[i] = (1.0f + fm_minf(p, 0.0f)) * (1.0f + 0.4f * ap);
+    }
+}
+
 /* ---- SUB */
 static struct { float ph, f, ft, g, gt, bright; senv_t e; } sb;
 static uint16_t dbg_off;                                  /* diagnostic: blocks switched off from the GLO page (bit set = off: 1 piano, 2 drone, 4 sub, 8 pad, 16 fx, 32 reverb, 64 the drone's side saws, 128 its sines, 256 its breath) */
@@ -106,7 +123,7 @@ static uint16_t dbg_off;                                  /* diagnostic: blocks 
 static float sub_next(void)
 {
     sb.f += (sb.ft - sb.f) * glide_k;
-    sb.ph = wrap1(sb.ph + sb.f * (1.0f / SR));
+    sb.ph = wrap1(sb.ph + sb.f * lfo_vm[S_SUB] * (1.0f / SR));
     sb.g += (sb.gt - sb.g) * (sb.gt < sb.g ? 0.0004f * rel_s[S_SUB] : 0.0004f);
     float gr = (float)lang.ins[S_SUB][2] * 0.01f;                                      /* TALK: from a round sine to a little grit */
     float h = fm_clampf(0.04f + 0.30f * sb.bright * cutm + 0.3f * gr, 0.0f, 0.8f);
@@ -123,7 +140,7 @@ static float pad_next(void)
         pd.f[k] += (pd.ft[k] - pd.f[k]) * glide_k;
         pd.g[k] += (pd.gt[k] - pd.g[k]) * (pd.gt[k] < pd.g[k] ? 0.0004f * rel_s[S_PAD] : 0.0004f);
         if (pd.g[k] < 1e-5f && pd.gt[k] == 0.0f) continue;
-        float dt = pd.f[k] * (1.0f / SR);
+        float dt = pd.f[k] * lfo_vm[S_PAD] * (1.0f / SR);
         float d0 = dt * (1.0f - 0.004f * pw_), d1 = dt * (1.0f + 0.0043f * pw_);
         pd.p[k][0] += d0; if (pd.p[k][0] >= 1.0f) pd.p[k][0] -= 1.0f;
         pd.p[k][1] += d1; if (pd.p[k][1] >= 1.0f) pd.p[k][1] -= 1.0f;
@@ -169,7 +186,7 @@ static void piano_next(float *l, float *r)
         if (t < pn[i].att) z *= t / pn[i].att;                                       /* ONSET: a slower opening */
         z *= g * pn[i].vel;
         a += z * pn[i].pl; b += z * pn[i].pr;
-        pn[i].pos += pn[i].step; pn[i].age++;
+        pn[i].pos += pn[i].step * lfo_vm[S_PIANO]; pn[i].age++;
         if (g < 1e-4f && t > 0.6f) pn[i].on = 0;
     }
     float f = svf_f(4500.0f * fm_minf(cutm, 1.6f));
@@ -206,7 +223,7 @@ static float dron_next(int v, float *out_l, float *out_r)
     else { d->g -= dn_rel * dn_down / (DN_X * SR); if (d->g < 0.0f) d->g = 0.0f; }
     if (d->gt == 0.0f && d->g <= 0.0f) return 0.0f;
     if (!(d->n & 15u)) d->ga = d->gm * fm_sin_turns(d->g * 0.25f);                      /* a quarter sine in, a quarter cosine out: two notes cross at constant power */
-    float dt = d->f * (1.0f / SR);
+    float dt = d->f * lfo_vm[S_DRONE] * (1.0f / SR);
     if (!(d->n & 15u)) d->det = (0.0032f + 0.0035f * gritv) * (1.0f + 0.4f * d->drift[0]);   /* the side saws' detune, a fraction of the pitch: slow, so updated every 16 samples */
     float det = d->det;
     float ch = 0.0f;
@@ -241,7 +258,7 @@ static float dron_next(int v, float *out_l, float *out_r)
     } else {
         d->pp = d->pn; d->bp = d->bn;
         float pq = 0.0f;                                                                /* partials: the harmonics of one phase (one sine, one cosine and a recurrence), each level drifting by itself */
-        d->pph[0] = wrap1(d->pph[0] + d->f * (2.0f / SR));
+        d->pph[0] = wrap1(d->pph[0] + d->f * lfo_vm[S_DRONE] * (2.0f / SR));
         {   float s0 = 0.0f, s1 = fm_sin_turns(d->pph[0]), c2 = 2.0f * fm_sin_turns(d->pph[0] + 0.25f);
             int kmax = (int)(5000.0f / d->f); if (kmax > DN_P) kmax = DN_P;
             if (dbg_off & 128u) kmax = 0;
@@ -479,12 +496,14 @@ static void engine_frame(float *outl, float *outr)
     t[T_DRONE][0] = dl * LEVEL[S_DRONE]; t[T_DRONE][1] = dr * LEVEL[S_DRONE];
     t[T_SUB][0] = t[T_SUB][1] = x[S_SUB] * LEVEL[S_SUB];
     t[T_PAD][0] = t[T_PAD][1] = x[S_PAD] * LEVEL[S_PAD];
+    if (!(lfo_n++ & 15u)) lfo_run();
     {   static float lp[NT][2];                           /* per voice: LEVEL, and TONE as a one-pole low-pass */
         for (int i = 0; i < NT; i++) {
             float gl = (float)lang.ins[i][0] * 0.02f, a = 1.0f;
             if (lang.ins[i][1] < 99) a = fm_clampf(0.0285f * fm_exp2f((float)lang.ins[i][1] * 0.0663f), 0.002f, 1.0f);   /* ~200 Hz .. open */
+            a = fm_clampf(a * lfo_tm[i], 0.002f, 1.0f);
             for (int c = 0; c < 2; c++) {
-                t[i][c] *= gl;
+                t[i][c] *= gl * (c ? lfo_gr[i] : lfo_gl[i]);
                 if (a < 1.0f) { lp[i][c] += (t[i][c] - lp[i][c]) * a; t[i][c] = lp[i][c]; } else lp[i][c] = t[i][c];
             }
         }
