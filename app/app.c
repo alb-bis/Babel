@@ -4,7 +4,7 @@
 #include "engine.h"
 #include "jost.h"
 
-#define SAVE_MAGIC 0x42424C42u           /* "BBLB" */
+#define SAVE_MAGIC 0x42424C43u           /* "BBLC" */
 typedef struct {
     uint32_t magic;
     uint8_t speed, pad[3];
@@ -73,7 +73,7 @@ static int save_ok(void)
 {
     if (save.magic != SAVE_MAGIC || save.speed > 100) return 0;
     const lang_t *g = &save.lang;
-    if (g->solve > 100 || g->coagula > 100 || g->ascendit > 100 || g->renovat > 4 || g->base_mode >= NMODE || g->mode >= NMODE) return 0;
+    if (g->solve > 100 || g->coagula > 100 || g->ascendit > 100 || g->renovat > 4 || g->fam > 9 || g->base_mode >= NMODE || g->mode >= NMODE) return 0;
     for (int i = 0; i < NT; i++) for (int k = 0; k < NAM; k++) if (save.fx_am[i][k] > 100) return 0;
     for (int i = 0; i <= NS; i++) for (int k = 0; k < 4; k++) if (save.rvp[i][k] > 100) return 0;
     for (int i = 0; i < NS; i++) for (int k = 0; k < 4; k++) if (g->ins[i][k] > 100) return 0;
@@ -236,13 +236,13 @@ static void input(void)
         lang.base_mode = (uint8_t)clamp((int32_t)lang.base_mode + (e > 0 ? 1 : -1), 0, NMODE - 1);
         app_say("HOME MODE", MNAME[lang.base_mode]);
     }
-    if ((e = plat_enc(EN_PRESET)) && ui.page == PG_HOME && 0) {   /* PRESET is free for now: the humours are set by K1-K4 */          /* PRESET: another humour takes over at once, skipping the one before */
-        int cur = lang.holder, h = (cur + NS + (e > 0 ? 1 : NS - 1)) % NS;
-        if (lang.renovat) lang.renovat = (uint8_t)(h + 1);
-        else lang.slot += 171u * (uint32_t)((h - cur + NS) % NS);   /* the seasons go on from there (171 = 9 slots x 19: the word's place in the slot cycle stays) */
-        lang.holder = (uint8_t)h; lang.cx *= 0.6f;                   /* a sudden change of rule costs the language part of its complexity */
-        for (int q = 0; q < NS; q++) lang.mood[q] = q == h ? 0.4f : 0.0f;
-        k4_h = (uint8_t)h; k4_ms = plat_ms(); pre_h = (uint8_t)h; pre_ms = k4_ms;
+    if ((e = plat_enc(EN_PRESET)) && ui.page == PG_HOME) {          /* PRESET: the next or previous sound family for the drone, the pad and the sub, with its own default effects */
+        static const char *const FNAME[10] = {"SAW", "ORGAN", "GLASS", "BREATH", "WOOD", "CHOIR", "TIDE", "BRASS", "PULSE", "STRING"};
+        static const uint8_t PFX[10][4] = {{100, 100, 100, 100}, {45, 100, 55, 100}, {30, 90, 100, 70}, {70, 100, 45, 100}, {60, 80, 70, 100}, {90, 100, 50, 80}, {100, 100, 90, 60}, {35, 60, 50, 55}, {85, 55, 100, 100}, {70, 100, 60, 65}};   /* tremolo, reverb, delay, low-pass */
+        lang.fam = (uint8_t)((lang.fam + 10 + (e > 0 ? 1 : 9)) % 10);
+        for (int t = 0; t < NT; t++) for (int k = 0; k < NAM; k++) fx_am[t][k] = PFX[lang.fam][k];
+        lang.ins[S_PIANO][2] = lang.fam == 2 ? 100 : 0;                  /* GLASS takes the Rhodes */
+        app_say("PRESET", FNAME[lang.fam]);
     }
 }
 

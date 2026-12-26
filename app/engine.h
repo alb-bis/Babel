@@ -124,6 +124,16 @@ static void lfo_run(void)                                /* every 16 samples */
 static struct { float ph, f, ft, g, gt, bright; senv_t e; } sb;
 static uint16_t dbg_off;                                  /* diagnostic: blocks switched off from the GLO page (bit set = off: 1 piano, 2 drone, 4 sub, 8 pad, 16 fx, 32 reverb, 64 the drone's side saws, 128 its sines, 256 its breath) */
 
+#define sfam (lang.fam)                                    /* the sound family: 0 SAW, 1 ORGAN, 2 GLASS, 3 BREATH, then 4 WOOD, 5 CHOIR, 6 TIDE, 7 BRASS, 8 PULSE, 9 STRING (drone, pad and sub; GLASS also takes the Rhodes) */
+static const float HW[10][5] = {{0}, {0}, {0}, {0}, {1, 0, 0.4f, 0, 0.15f}, {1, 0.7f, 0.35f, 0.15f, 0.05f}, {1, 0, 0, 0, 0}, {1, 0.9f, 0.7f, 0.5f, 0.3f}, {1, 0, 0.6f, 0, 0.4f}, {1, 0.5f, 0.33f, 0.25f, 0.2f}};
+static float addw(int f, float ph)                         /* five partials with the family's weights */
+{
+    float s = 0.0f, n = 0.0f;
+    for (int h = 0; h < 5; h++) if (HW[f][h] != 0.0f) { s += HW[f][h] * fm_sin_turns(h ? wrap1(ph * (float)(h + 1)) : ph); n += HW[f][h]; }
+    return s * (1.6f / (n + 0.6f));
+}
+static float vib_ph, vibr = 1.0f;
+static const float LVLF[10] = {1.0f, 0.72f, 0.62f, 0.85f, 0.95f, 1.0f, 0.8f, 1.1f, 1.0f, 1.0f};   /* the families are made as loud as each other */
 static float sub_next(void)
 {
     sb.f += (sb.ft - sb.f) * glide_k;
@@ -132,23 +142,36 @@ static float sub_next(void)
     float gr = (float)lang.ins[S_SUB][2] * 0.01f;                                      /* TALK: from a round sine to a little grit */
     float h = fm_clampf(0.04f + 0.30f * sb.bright * cutm + 0.3f * gr, 0.0f, 0.8f);
     float x = fm_sin_turns(sb.ph) + h * fm_sin_turns(wrap1(sb.ph * 2.0f)) + h * 0.5f * fm_sin_turns(wrap1(sb.ph * 3.0f)) + gr * 0.18f * fm_sin_turns(wrap1(sb.ph * 4.0f));
-    return fm_tanhf(x * (1.3f + 1.0f * gr)) * senv_next(&sb.e) * sb.g * 0.7f;
+    if (sfam >= 4) { float s1 = fm_sin_turns(sb.ph); x = s1 + 0.25f * (addw(sfam, sb.ph) - s1); }
+    else if (sfam == 1) x = fm_sin_turns(sb.ph) + 0.03f * fm_sin_turns(wrap1(sb.ph * 2.0f));                       /* ORGAN: a pure round sine */
+    else if (sfam == 2) x = fm_sin_turns(sb.ph) + 0.45f * fm_sin_turns(wrap1(sb.ph * 2.0f)) + 0.3f * fm_sin_turns(wrap1(sb.ph * 3.0f)) + 0.15f * fm_sin_turns(wrap1(sb.ph * 5.0f));   /* GLASS: dry, with a few bright partials */
+    else if (sfam == 3) { static float sn; sn += (noise() - sn) * 0.05f; x += 3.0f * sn * (0.3f + 0.3f * sb.bright); }                                           /* BREATH: a hum with a little hiss */
+    return fm_tanhf(x * (sfam ? 1.0f : 1.3f + 1.0f * gr)) * senv_next(&sb.e) * sb.g * (sfam == 1 ? 0.8f : 0.7f);
 }
 
 /* ---- PAD */
-static struct { float f[4], ft[4], p[4][2], g[4], gt[4]; svf_t lp; float cut, bright, ff; uint8_t n; senv_t e; } pd;
+static struct { float f[4], ft[4], p[4][2], pm[4][2], g[4], gt[4]; svf_t lp, bp[4]; float cut, bright, ff; uint8_t n; senv_t e; } pd;
 static float pad_next(void)
 {
     float tot = 0.0f, px = ((float)lang.ins[S_PAD][2] - 50.0f) * 0.02f, pw_ = 1.0f + 0.8f * px;   /* TALK: from soft (narrow, dark) to glassy (wide, bright) */
+    vib_ph += 5.3f * (1.0f / SR); if (vib_ph >= 1.0f) vib_ph -= 1.0f; vibr = 1.0f + (sfam == 5 ? 0.004f : sfam == 9 ? 0.003f : 0.0f) * fm_sin_turns(vib_ph);
+    float dsp = sfam == 6 ? 4.0f : 1.0f;
     for (int k = 0; k < 4; k++) {
         pd.f[k] += (pd.ft[k] - pd.f[k]) * glide_k;
         pd.g[k] += (pd.gt[k] - pd.g[k]) * (pd.gt[k] < pd.g[k] ? 0.0004f * rel_s[S_PAD] : 0.0004f);
         if (pd.g[k] < 1e-5f && pd.gt[k] == 0.0f) continue;
-        float dt = pd.f[k] * lfo_vm[S_PAD] * (1.0f / SR);
-        float d0 = dt * (1.0f - 0.004f * pw_), d1 = dt * (1.0f + 0.0043f * pw_);
+        float dt = pd.f[k] * lfo_vm[S_PAD] * vibr * (1.0f / SR);
+        float d0 = dt * (1.0f - 0.004f * pw_ * dsp), d1 = dt * (1.0f + 0.0043f * pw_ * dsp);
         pd.p[k][0] += d0; if (pd.p[k][0] >= 1.0f) pd.p[k][0] -= 1.0f;
         pd.p[k][1] += d1; if (pd.p[k][1] >= 1.0f) pd.p[k][1] -= 1.0f;
-        tot += (saw(pd.p[k][0], d0) + saw(pd.p[k][1], d1)) * pd.g[k];
+        if (sfam >= 4) tot += (addw(sfam, pd.p[k][0]) + addw(sfam, pd.p[k][1])) * pd.g[k] * 1.2f;
+        else if (sfam == 1) tot += (fm_sin_turns(pd.p[k][0]) + 0.5f * fm_sin_turns(wrap1(pd.p[k][0] * 2.0f)) + fm_sin_turns(pd.p[k][1]) + 0.5f * fm_sin_turns(wrap1(pd.p[k][1] * 2.0f))) * pd.g[k] * 1.4f;   /* ORGAN: a choir of sines */
+        else if (sfam == 2) {                                                                                               /* GLASS: bells that ring and then go */
+            pd.pm[k][0] = wrap1(pd.pm[k][0] + d0 * 2.0f); pd.pm[k][1] = wrap1(pd.pm[k][1] + d1 * 2.0f);
+            float ix = 0.3f + 1.2f * pd.cut;
+            tot += (fm_sin_turns(wrap1(pd.p[k][0] + ix * 0.16f * fm_sin_turns(pd.pm[k][0]))) + fm_sin_turns(wrap1(pd.p[k][1] + ix * 0.16f * fm_sin_turns(pd.pm[k][1])))) * pd.g[k] * 1.6f;
+        } else if (sfam == 3) tot += (fm_sin_turns(pd.p[k][0]) + fm_sin_turns(pd.p[k][1]) + 0.25f * fm_sin_turns(wrap1(pd.p[k][0] * 3.0f)) + svf_bp(&pd.bp[k], noise(), svf_f(pd.f[k] * 3.0f * lfo_vm[S_PAD]), 0.3f) * 3.0f) * pd.g[k] * 0.9f;   /* BREATH: air through each note's own resonance */
+        else tot += (saw(pd.p[k][0], d0) + saw(pd.p[k][1], d1)) * pd.g[k];
     }
     pd.cut += (pd.bright - pd.cut) * 0.0002f;
     pd.ff = svf_f((350.0f + 1500.0f * pd.cut) * cutm * (1.0f + 0.9f * px));
@@ -201,6 +224,7 @@ static void piano_next(float *l, float *r)
  * The idea is the drone of Submerged, an effect there; the doubler is Sunnn's. */
 #define DN_X 6.0f                                       /* seconds a note takes to come in */
 static float dn_ft[2];                                  /* the notes the word asks for (0: none) */
+static float dr_pm[6];
 static float dr_f[2], dr_t[2], dr_g, dr_gt, dr_gm, dr_ga, dr_ph[6], dr_lp[2][2], dr_lfo, dn_rel = 1.0f;
 static senv_t dn_e;
 static float dn_bright, dn_cut;
@@ -240,7 +264,7 @@ static void drone_next(float *out_l, float *out_r)
     if (dr_gt == 0.0f && dr_g <= 0.0f) { *out_l = *out_r = 0.0f; return; }
     static uint8_t n16;
     if (!(n16++ & 15u)) dr_ga = dr_gm * fm_sin_turns(dr_g * 0.25f);                  /* a quarter sine in and out */
-    static uint8_t par; static float pv[2], nv[2];
+    static uint8_t par; static float pv[2], nv[2], brv[2]; static svf_t brs[2];
     if (!(par++ & 1u)) {                                                             /* the saws and the filters are dark and slow: they run at half the rate, and the odd samples are the mean of two */
         for (int v = 0; v < 2; v++) { if (dr_f[v] < 1.0f) dr_f[v] = dr_t[v]; dr_f[v] += (dr_t[v] - dr_f[v]) * 0.0004f; }   /* it glides to the new notes */
         float fr[6] = {dr_f[0], dr_f[0] * 1.004f, dr_f[1] * 0.997f, dr_f[0] * 0.996f, dr_f[0] * 1.002f, dr_f[1] * 1.003f}, s2[2] = {0.0f, 0.0f};
@@ -248,12 +272,18 @@ static void drone_next(float *out_l, float *out_r)
         float c = (0.072f + 0.07f * (0.5f - 0.5f * fm_sin_turns(dr_lfo + 0.25f))) * (0.5f + fm_clampf(dn_cut * cutm, 0.0f, 1.5f));   /* the vowel opens it a little */
         c = 2.0f * c - c * c;                                                        /* the same pole at twice the step */
         for (int k = 0; k < 6; k++) {
-            dr_ph[k] += fr[k] * lfo_vm[S_DRONE] * (2.0f / SR); if (dr_ph[k] >= 1.0f) dr_ph[k] -= 1.0f;
-            s2[k / 3] += (2.0f * dr_ph[k] - 1.0f) * (k % 3 == 2 ? 0.6f : 1.0f);
+            dr_ph[k] += fr[k] * lfo_vm[S_DRONE] * vibr * (2.0f / SR); if (dr_ph[k] >= 1.0f) dr_ph[k] -= 1.0f;
+            float wv = k % 3 == 2 ? 0.6f : 1.0f;
+            if (sfam >= 4) s2[k / 3] += addw(sfam, dr_ph[k]) * wv * 1.2f;
+            else if (sfam == 1) s2[k / 3] += (fm_sin_turns(dr_ph[k]) + 0.5f * fm_sin_turns(wrap1(dr_ph[k] * 2.0f)) + 0.3f * fm_sin_turns(wrap1(dr_ph[k] * 3.0f))) * wv * 1.3f;   /* ORGAN: pipes */
+            else if (sfam == 2) { dr_pm[k] += fr[k] * 2.0f * (2.0f / SR); if (dr_pm[k] >= 1.0f) dr_pm[k] -= 1.0f; s2[k / 3] += fm_sin_turns(wrap1(dr_ph[k] + 0.18f * fm_sin_turns(dr_pm[k]))) * wv * 2.0f; }   /* GLASS: long bells */
+            else if (sfam == 3) s2[k / 3] += (fm_sin_turns(dr_ph[k]) + 0.25f * fm_sin_turns(wrap1(dr_ph[k] * 2.0f))) * wv * 1.5f;   /* BREATH: a soft tone with air over it */
+            else s2[k / 3] += (2.0f * dr_ph[k] - 1.0f) * wv;
         }
+        if (sfam == 3) for (int n = 0; n < 2; n++) brv[n] = svf_bp(&brs[n], noise(), svf_f(dr_f[n] * 4.0f), 0.3f) * 0.9f;
         for (int n = 0; n < 2; n++) { dr_lp[n][0] += (s2[n] - dr_lp[n][0]) * c; dr_lp[n][1] += (dr_lp[n][0] - dr_lp[n][1]) * c; pv[n] = nv[n]; nv[n] = dr_lp[n][1]; }
     }
-    float yl = par & 1u ? 0.5f * (pv[0] + nv[0]) : nv[0], yr = par & 1u ? 0.5f * (pv[1] + nv[1]) : nv[1];
+    float yl = (par & 1u ? 0.5f * (pv[0] + nv[0]) : nv[0]) + brv[0], yr = (par & 1u ? 0.5f * (pv[1] + nv[1]) : nv[1]) + brv[1];
     float L = yl * 0.4266f * dr_ga, R = yr * 0.4266f * dr_ga, m = 0.5f * (L + R), wl, wr;
     wide(m, dbg_off & 64u ? 0.0f : (float)lang.ins[S_DRONE][2] * 0.02f, &wl, &wr);                          /* TALK: one speaker, then two, then three */
     *out_l = wl + (L - m); *out_r = wr - (L - m);
@@ -453,10 +483,10 @@ static void engine_frame(float *outl, float *outr)
     float x[NS], pl, pr, dl = 0.0f, dr = 0.0f;
     x[S_DRONE] = 0.0f;
     if (dbg_off & 1u) pl = pr = 0.0f; else piano_next(&pl, &pr);
-    x[S_SUB] = dbg_off & 4u ? 0.0f : sub_next();
-    x[S_PAD] = dbg_off & 8u ? 0.0f : pad_next();
+    x[S_SUB] = dbg_off & 4u ? 0.0f : sub_next() * LVLF[lang.fam];
+    x[S_PAD] = dbg_off & 8u ? 0.0f : pad_next() * LVLF[lang.fam];
     float de = senv_next(&dn_e);
-    if (!(dbg_off & 2u)) drone_next(&dl, &dr);
+    if (!(dbg_off & 2u)) { drone_next(&dl, &dr); dl *= LVLF[lang.fam]; dr *= LVLF[lang.fam]; }
     dl *= de; dr *= de;
     x[S_PIANO] = 0.5f * (pl + pr);
     /* the four voices, each through its own inserts, then the sends: echo, room, and the dub effects */

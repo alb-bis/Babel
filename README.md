@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.9.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.9.1.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -38,7 +38,7 @@ time, so the harmony is always close to what came before.
 | K2 PIANO | The share of the sanguine humour (air) |
 | K3 PAD | The share of the phlegmatic humour (water) |
 | K4 SUB | The share of the melancholic humour (earth) |
-| PRESET | Free for now (it will change the sound of the drone, pad and sub) |
+| PRESET | On HOME: the sound family of the drone, the pad and the sub (the piano stays): SAW, ORGAN, GLASS (with the Rhodes), BREATH, WOOD, CHOIR, TIDE, BRASS, PULSE, STRING. Each family also sets the default amounts of the four FX gestures; they can be changed afterwards on the FX page. The choice is saved |
 | SELECT | Speed (length of a step, 4 to 16 s) |
 | SEL | The instruments page (below) |
 | ENV | The pronunciation page (below) |

@@ -18,6 +18,7 @@ int main(int c, char **v)
     if (c > 6) lang.coagula = (uint8_t)atoi(v[6]);
     if (c > 7) lang.ascendit = (uint8_t)atoi(v[7]);
     int solo = c > 8 ? atoi(v[8]) : 15;
+    { const char *fa = getenv("FXA"); int t_, r_, d_, l_; if (fa && sscanf(fa, "%d,%d,%d,%d", &t_, &r_, &d_, &l_) == 4) for (int i = 0; i < NT; i++) { fx_am[i][0] = (uint8_t)t_; fx_am[i][1] = (uint8_t)r_; fx_am[i][2] = (uint8_t)d_; fx_am[i][3] = (uint8_t)l_; } }
     { const char *e = getenv("FXMASK"); if (e) for (int i = 0; i < NT; i++) fx_mask[i] = (uint32_t)strtoul(e, 0, 0);
       e = getenv("FXAM"); if (e) for (int i = 0; i < NT; i++) for (int k = 0; k < NAM; k++) fx_am[i][k] = (uint8_t)atoi(e); }
     { const char *dg = getenv("DBGOFF"); if (dg) dbg_off = (uint8_t)atoi(dg); }
@@ -26,6 +27,7 @@ int main(int c, char **v)
     { const char *am = getenv("ARPM"); if (am) lang.arp[0] = (uint8_t)atoi(am); }
     { const char *tp = getenv("TEMP"); int c, m, h, d; if (tp && sscanf(tp, "%d,%d,%d,%d", &c, &m, &h, &d) == 4) { lang.temp[0] = (uint8_t)c; lang.temp[1] = (uint8_t)m; lang.temp[2] = (uint8_t)h; lang.temp[3] = (uint8_t)d; } }
     { const char *lm = getenv("LFOM"); if (lm) { lang.lfo[0] = (uint8_t)atoi(lm); lang.lfo[1] = 45; lang.lfo[2] = 70; lang.lfo[3] = 60; } }
+    { const char *sf = getenv("SFAM"); if (sf) { lang.fam = (uint8_t)atoi(sf); if (lang.fam == 2) lang.ins[S_PIANO][2] = 100; } }
     { const char *tv = getenv("TALKV"); if (tv) lang.ins[S_DRONE][2] = (uint8_t)atoi(tv); }
     { const char *jz = getenv("CXSTART"); if (jz) lang_cx_start = (float)atof(jz); }
     { const char *fv = getenv("FIXV"); if (fv) { engine_reset(seed | 1u); for (int i = 0; i < NS; i++) if (atoi(fv) >> i & 1) lang.sp[i].fixed = 1; } else reset_req = seed | 1u; }
