@@ -313,7 +313,7 @@ static void spaced(int x, int y, const char *s, uint16_t c, int gap)
 static void spaced_c(int cx, int y, const char *s, uint16_t c, int gap) { spaced(cx - spaced_w(s, gap) / 2, y, s, c, gap); }
 
 /* a thin anti-aliased circle */
-static void ring(int r, uint16_t c, int alpha)
+static void ring_arc(int r, uint16_t c, int alpha)
 {
     for (int y = CY - r - 1; y <= CY + r + 1; y++) {
         int yy = y + band_o;
