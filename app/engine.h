@@ -126,11 +126,22 @@ static uint16_t dbg_off;                                  /* diagnostic: blocks 
 
 #define sfam (lang.fam)                                    /* the sound family: 0 SAW, 1 ORGAN, 2 GLASS, 3 BREATH, then 4 WOOD, 5 CHOIR, 6 TIDE, 7 BRASS, 8 PULSE, 9 STRING (drone, pad and sub; GLASS also takes the Rhodes) */
 static const float HW[10][5] = {{0}, {0}, {0}, {0}, {1, 0, 0.4f, 0, 0.15f}, {1, 0.7f, 0.35f, 0.15f, 0.05f}, {1, 0, 0, 0, 0}, {1, 0.9f, 0.7f, 0.5f, 0.3f}, {1, 0, 0.6f, 0, 0.4f}, {1, 0.5f, 0.33f, 0.25f, 0.2f}};
-static float addw(int f, float ph)                         /* five partials with the family's weights */
+#define WTN 256
+static float wt[WTN + 1] PLAT_POOL; static uint8_t wt_fam = 0xFF;   /* one cycle of the family's five partials, rebuilt when the family changes */
+static void wt_build(int f)
 {
-    float s = 0.0f, n = 0.0f;
-    for (int h = 0; h < 5; h++) if (HW[f][h] != 0.0f) { s += HW[f][h] * fm_sin_turns(h ? wrap1(ph * (float)(h + 1)) : ph); n += HW[f][h]; }
-    return s * (1.6f / (n + 0.6f));
+    float n = 0.0f; for (int h = 0; h < 5; h++) n += HW[f][h];
+    for (int q = 0; q <= WTN; q++) {
+        float s = 0.0f, ph = (float)q * (1.0f / (float)WTN);
+        for (int h = 0; h < 5; h++) if (HW[f][h] != 0.0f) s += HW[f][h] * fm_sin_turns(wrap1(ph * (float)(h + 1)));
+        wt[q] = s * (1.6f / (n + 0.6f));
+    }
+    wt_fam = (uint8_t)f;
+}
+static inline float addw(int f, float ph)
+{
+    (void)f; float x = ph * (float)WTN; int i = (int)x; float fr = x - (float)i;
+    return wt[i] + (wt[i + 1] - wt[i]) * fr;
 }
 static float vib_ph, vibr = 1.0f;
 static const float LVLF[10] = {1.0f, 0.72f, 0.62f, 0.85f, 0.95f, 1.0f, 0.8f, 1.1f, 1.0f, 1.0f};   /* the families are made as loud as each other */
@@ -483,6 +494,7 @@ static void engine_frame(float *outl, float *outr)
     float x[NS], pl, pr, dl = 0.0f, dr = 0.0f;
     x[S_DRONE] = 0.0f;
     if (dbg_off & 1u) pl = pr = 0.0f; else piano_next(&pl, &pr);
+    if (wt_fam != lang.fam && lang.fam >= 4) wt_build(lang.fam);
     x[S_SUB] = dbg_off & 4u ? 0.0f : sub_next() * LVLF[lang.fam];
     x[S_PAD] = dbg_off & 8u ? 0.0f : pad_next() * LVLF[lang.fam];
     float de = senv_next(&dn_e);
