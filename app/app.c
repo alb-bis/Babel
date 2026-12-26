@@ -523,18 +523,16 @@ static void paint_home(void)
     {   int bw = tw("COMPLEXITY"); float cx = lang_complexity(&lang);       /* bottom left: how complex the language has grown */
         txt(8, 205, &FONT_XS, "COMPLEXITY", SOFT); box(8, 219, bw, 3, BAR); box(8, 219, (int)((float)bw * cx), 3, mixc(SOFT, INK, 120));
     }
-    {   const char *nm = HTEMP[lang.holder]; int x1 = 232, W = 70, x0 = x1 - W;     /* bottom right: who rules now, a fact, not a control: its temperament, and the shares as they have slowly become */
+    {   const char *nm = HTEMP[lang.holder];                                   /* bottom right: who rules now, a fact, not a control: four columns for the shares as they have slowly become, and the temperament under them */
         uint32_t fa = now - hdom_ms; int al = fa > 2500u ? 255 : (int)(fa * 255u / 2500u);
-        spaced(x1 - tw(nm), 205, nm, mixc(SOFT, SCOL[lang.holder], 40 + al * 200 / 255), 0);
         float mx = 0, mn = 100; for (int j = 0; j < 4; j++) { if (hdw[j] > mx) mx = hdw[j]; if (hdw[j] < mn) mn = hdw[j]; }
-        int xx = x0; float acc = 0;
-        for (int p = 0; p < NS; p++) {
-            int j = p; acc += hdw[j]; int xe = x0 + (int)(acc * (float)W * 0.01f + 0.5f); if (p == 3) xe = x1;
+        for (int j = 0; j < NS; j++) {
+            int h = (int)(hdw[j] * 0.7f + 0.5f); if (h < 2) h = 2; if (h > 30) h = 30;
             float f = (hdw[j] - mn) / (mx - mn + 1.0f);
-            int w = xe - xx - (p < 3 ? 1 : 0); if (w < 1) w = 1;
-            box(xx, 219, w, 3, mixc(GROUND, SCOL[j], 50 + (int)(f * 200.0f)));
-            xx = xe;
+            box(180 + j * 14, 207 - h, 10, h, mixc(GROUND, SCOL[j], 50 + (int)(f * 200.0f)));
         }
+        box(176, 207, 56, 1, mixc(GROUND, INK, 60));
+        spaced(232 - tw(nm), 212, nm, mixc(SOFT, SCOL[lang.holder], 40 + al * 200 / 255), 0);
     }
     if (ui.msg_until > now) { t[0] = 0; cat(t, ui.msg); } else event_text(t);
     spaced_c(120, 229, t, SOFT, 0);

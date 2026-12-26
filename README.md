@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.9.2.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.9.3.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -128,4 +128,4 @@ GPL-3.0-only (see `LICENSE`). Built on [fm1-base](https://github.com/charlesvest
 
 ### The ruler (HOME)
 
-The bottom right of HOME is a fact, not a control. The four shares ease slowly (about five seconds) and the humour clearly ahead rules the language; its temperament (SANGUINE, CHOLERIC, MELANCHOLIC, PHLEGMATIC) is written there in its colour, with four segments as wide as the shares. When the shares are nearly equal the old AUTO wheel of the seasons turns instead. LABITUR, LOQUERE and APERI stay at their defaults and have no control.
+The bottom right of HOME is a fact, not a control. The four shares ease slowly (about five seconds) and the humour clearly ahead rules the language; its temperament (SANGUINE, CHOLERIC, MELANCHOLIC, PHLEGMATIC) is written there in its colour, with four columns as tall as the shares above it. When the shares are nearly equal the old AUTO wheel of the seasons turns instead. LABITUR, LOQUERE and APERI stay at their defaults and have no control.
