@@ -15,6 +15,7 @@ typedef struct {
 static save_t save;
 static uint32_t boots;
 
+#define NHELP 4u                                                     /* pages of the guide, before the diagnostic */
 enum { PG_HOME, PG_FX, PG_EDIT, PG_INS, PG_GLO, PG_ENV, PG_SING, PG_TOWER, PG_LFO };
 #define FX_TAP 250u
 #define FX_CLEAR NFX
@@ -22,7 +23,7 @@ enum { PG_HOME, PG_FX, PG_EDIT, PG_INS, PG_GLO, PG_ENV, PG_SING, PG_TOWER, PG_LF
 static struct {
     char msg[40];
     uint32_t msg_until, keys, btn, frame, fx_lat[NT], fx_held, fx_before, fx_t[NFX];
-    uint8_t page, fx_to, ins, env, glo_cur, dirty;
+    uint8_t page, fx_to, ins, env, glo_cur, dirty, help;
 } ui;
 
 static void temp_turn(int i, int d);
@@ -188,7 +189,11 @@ static void input(void)
     if (down >> B_ENV & 1u) page(ui.page == PG_ENV ? PG_HOME : PG_ENV);
     if (down >> B_LFO & 1u) page(ui.page == PG_LFO ? PG_HOME : PG_LFO);
     if (down >> B_ARP & 1u) { if (ui.page != PG_SING) page(PG_SING); }   /* ARP opens SINGING; pressed there it goes round: off, babble, chant */
-    if (down >> B_GLO & 1u) { if (ui.page == PG_GLO) page(PG_HOME); else { page(PG_GLO); glo_peak = 0; glo_dmax = 0; } }
+    if (down >> B_GLO & 1u) {                                          /* GLO: a short guide, page by page; the last page is the diagnostic; then out */
+        if (ui.page != PG_GLO) { ui.help = 0; page(PG_GLO); glo_peak = 0; glo_dmax = 0; }
+        else if (ui.help < NHELP) ui.help++;
+        else page(PG_HOME);
+    }
     if (down >> B_OCTUP & 1u || down >> B_OCTDN & 1u) {      /* OCT+ and OCT-: a fifth up and a fifth down, round the circle of fifths */
         static const char *const PCN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         lang.key = (uint8_t)((lang.key + (down >> B_OCTUP & 1u ? 1 : 11)) % 12);
@@ -215,7 +220,7 @@ static void input(void)
     int e;
     for (int i = 0; i < 4; i++) {
         if (!(e = plat_enc(EN_K1 + i))) continue;
-        if (ui.page == PG_GLO) { if (i == 0) { dbg_off ^= (uint16_t)(1u << ui.glo_cur); glo_peak = 0; glo_dmax = 0; } }
+        if (ui.page == PG_GLO && ui.help == NHELP) { if (i == 0) { dbg_off ^= (uint16_t)(1u << ui.glo_cur); glo_peak = 0; glo_dmax = 0; } }
         else if (ui.page == PG_FX) {
             for (int t = 0; t < NT; t++) if (ui.fx_to == t || ui.fx_to == FX_ALL) fx_am[t][i] = (uint8_t)clamp((int32_t)fx_am[t][i] + 2 * e, 0, 100);
         } else if (ui.page == PG_EDIT) temp_turn(i, 2 * e);
@@ -227,7 +232,7 @@ static void input(void)
     }
     if ((e = plat_enc(EN_SELECT))) {
         if (ui.page == PG_FX) { ui.fx_to = (uint8_t)((ui.fx_to + NT + 1 + (e > 0 ? 1 : -1)) % (NT + 1)); fx_send(); }
-        else if (ui.page == PG_GLO) ui.glo_cur = (uint8_t)((ui.glo_cur + 7 + (e > 0 ? 1 : 6)) % 7);
+        else if (ui.page == PG_GLO && ui.help == NHELP) ui.glo_cur = (uint8_t)((ui.glo_cur + 7 + (e > 0 ? 1 : 6)) % 7);
         else if (ui.page == PG_INS) ui.ins = (uint8_t)((ui.ins + NS + (e > 0 ? 1 : -1)) % NS);
         else if (ui.page == PG_ENV) ui.env = (uint8_t)((ui.env + NS + (e > 0 ? 1 : -1)) % NS);
         else if (ui.page == PG_LFO) lang.lfo[0] = (uint8_t)((lang.lfo[0] + 3 + (e > 0 ? 1 : -1)) % 3);
@@ -903,12 +908,42 @@ static int words_apart(void)                              /* 0..100: how differe
     return d * 100 / (NSYL * 6);
 }
 
+static void paint_help(void)
+{
+    static const char *const HELP[NHELP][6][2] = {
+        {{"HOME", "THE LIVING LANGUAGE"}, {"PLAY", "START, STOP"}, {"REC", "FREEZE THE WORDS"}, {"K1-K4", "HUMOUR SHARES"},
+         {"SELECT", "SPEED"}, {"ALGO", "HOME MODE"}},
+        {{"KEYS", "PLAY THE PIANO"}, {"PRESET", "SOUND FAMILY"}, {"OCT -+", "A FIFTH DOWN, UP"}, {"SEL", "THE INSTRUMENTS"},
+         {"ENV", "PRONUNCIATION"}, {"SAVE", "KEEP IT ALL"}},
+        {{"FX", "FOUR GESTURES"}, {"EDIT", "THE TEMPERAMENT"}, {"LFO", "INTONATION"}, {"ARP", "SINGING"},
+         {"SEQ", "THE TOWER"}, {"GLO", "THIS GUIDE"}},
+        {{"PIANO", "AIR, SANGUINE"}, {"DRONE", "FIRE, CHOLERIC"}, {"SUB", "EARTH, MELANCHOLIC"}, {"PAD", "WATER, PHLEGMATIC"},
+         {"COLUMNS", "WHO RULES NOW"}, {"COMPLEXITY", "OPENS THE CHORDS"}},
+    };
+    static const char *const TITLE[NHELP] = {"BASICS", "SOUND AND KEYS", "THE PAGES", "THE HUMOURS"};
+    uint32_t pg = ui.help; char n[4] = {(char)('1' + pg), '/', (char)('1' + NHELP), 0};
+    txt(8, 2, &FONT_B, "GLO", INK);
+    spaced(60, 6, TITLE[pg], SOFT, 1);
+    txt(232 - tw(n), 6, &FONT_XS, n, SOFT);
+    box(8, 28, 224, 1, DIM);
+    for (int i = 0; i < 6; i++) {
+        int y = 40 + 28 * i;
+        box(8, y - 3, 86, 19, BAR);
+        txt(51 - tw(HELP[pg][i][0]) / 2, y, &FONT_XS, HELP[pg][i][0], INK);
+        txt(102, y, &FONT_XS, HELP[pg][i][1], INK);
+    }
+    box(8, 212, 224, 1, DIM);
+    txt(8, 220, &FONT_XS, "HOME: EXIT", SOFT);
+    txt(232 - tw("GLO: NEXT"), 220, &FONT_XS, "GLO: NEXT", INK);
+}
 static void paint_glo(void)
 {
+    if (ui.help < NHELP) { paint_help(); return; }
     static const char *const BN[7] = {"PIANO", "DRONE", "SUB", "PAD", "FX", "REVERB", "DOUBLER"};
     char t[20]; uint32_t c = plat_cpu_pct();
     txt(8, 2, &FONT_B, "GLO", INK);
     spaced(60, 6, "LOAD", SOFT, 1);
+    spaced(60 + spaced_w("LOAD", 1) + 8, 6, "DIAGNOSTIC", SOFT, 1);
     num(t, c); cat(t, "%");
     txt(8, 24, &FONT_B, t, c > 85 ? RUST : c > 60 ? INK : SPALE);
     spaced(8, 46, "CPU", SOFT, 1);
@@ -920,7 +955,7 @@ static void paint_glo(void)
     }
     box(76, 25, 160, 1, DIM);                               /* 100% */
     for (int i = 0; i < 7; i++) {                           /* the blocks that can be switched off: the voices, the effects, and the drone's doubler */
-        int x = 6 + (i / 3) * 80, y = 74 + (i % 3) * 12, off = dbg_off >> i & 1;
+        int x = 6 + (i / 4) * 116, y = 73 + (i % 4) * 10, off = dbg_off >> i & 1;
         spaced(x + 6, y, BN[i], i == ui.glo_cur ? INK : (i > 5 ? DIM : SOFT), 1);
         spaced(x + 12 + spaced_w(BN[i], 1), y, off ? "OFF" : "ON", off ? RUST : SPALE, 1);
         if (i == ui.glo_cur) box(x, y + 4, 3, 3, INK);

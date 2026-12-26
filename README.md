@@ -5,8 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.9.6.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
-load there is unknown.
+**Version 1.0.0.** It runs on the M-VAVE FM-1 and in the fm1-base host simulator.
 
 ## The screens
 
@@ -64,7 +63,7 @@ time, so the harmony is always close to what came before.
 | ENV | The pronunciation page (below) |
 | LFO | The intonation page (below): the speech's own melody, swaying pitch, tone or pan |
 | ARP | The singing page (below); SELECT goes round off, BABBLE, CHANT |
-| GLO | Diagnostics: CPU load with a history, peak, xruns, draw time, switches to turn each block off, including the drone's doubler (SELECT picks it, K1 toggles), the number of drone notes sounding, step length, mode, how different the words are, the four humours |
+| GLO | A short guide, four pages (press GLO for the next one: the basics, the sound and the keys, the pages, the humours), and last the diagnostics, then out. The diagnostics page: CPU load with a history, peak, xruns, draw time, switches to turn each block off, including the drone's doubler (SELECT picks it, K1 toggles), the number of drone notes sounding, step length, mode, how different the words are, the four humours |
 | ALGORITHM | Colour of the modes: turns the four humours' modes together (Lydian to Phrygian) |
 | FX | The FX page (below) |
 | EDIT | The temperament of the whole piece (below) |
