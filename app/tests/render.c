@@ -34,7 +34,14 @@ int main(int c, char **v)
     int n = (int)(secs * SR);
     int16_t *buf = malloc((size_t)n * 4);
     double e = 0, pk = 0;
+    float cxa = -1, cxb = 0, cxs = 1; { const char *cv = getenv("CXRAMP"); if (cv) sscanf(cv, "%f,%f,%f", &cxa, &cxb, &cxs); }
+    if (getenv("BLOOMD")) bloom_dr = 1;
+    { const char *bl = getenv("BLOOM"); if (bl && bl[0] == 'o') bloom_lock = 1; }
+    int mseq = getenv("MODESEQ") ? atoi(getenv("MODESEQ")) : 0;
     for (int i = 0; i < n; i++) {
+        if (mseq && i % (mseq * (int)SR) == 0) { int k = i / (mseq * (int)SR); if (k < NMODE) { lang.base_mode = lang.mode = (uint8_t)k; fprintf(stderr, "t=%ds base=%s\n", k * mseq, MNAME[k]); } }
+        if (mseq && i % (mseq * (int)SR) == (mseq * (int)SR - 1)) fprintf(stderr, "   end of segment: mode=%s\n", MNAME[lang.mode]);
+        if (cxa >= 0 && i % 441 == 0) { float t = (float)i / (float)SR / cxs; lang.cx = cxa + (cxb - cxa) * (t > 1.0f ? 1.0f : t); }
         for (int w = 0; w < NS; w++) lang.sp[w].muted = !((solo >> w) & 1);
         float l, r; engine_frame(&l, &r);
         buf[2 * i] = (int16_t)(fmaxf(-1, fminf(1, l)) * 32000); buf[2 * i + 1] = (int16_t)(fmaxf(-1, fminf(1, r)) * 32000);

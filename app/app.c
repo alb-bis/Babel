@@ -4,7 +4,7 @@
 #include "engine.h"
 #include "jost.h"
 
-#define SAVE_MAGIC 0x42424C43u           /* "BBLC" */
+#define SAVE_MAGIC 0x42424C44u           /* "BBLD" */
 typedef struct {
     uint32_t magic;
     uint8_t speed, pad[3];
@@ -73,7 +73,7 @@ static int save_ok(void)
 {
     if (save.magic != SAVE_MAGIC || save.speed > 100) return 0;
     const lang_t *g = &save.lang;
-    if (g->solve > 100 || g->coagula > 100 || g->ascendit > 100 || g->renovat > 4 || g->fam > 9 || g->base_mode >= NMODE || g->mode >= NMODE) return 0;
+    if (g->solve > 100 || g->coagula > 100 || g->ascendit > 100 || g->renovat > 4 || g->fam > 9 || g->key > 11 || g->base_mode >= NMODE || g->mode >= NMODE) return 0;
     for (int i = 0; i < NT; i++) for (int k = 0; k < NAM; k++) if (save.fx_am[i][k] > 100) return 0;
     for (int i = 0; i <= NS; i++) for (int k = 0; k < 4; k++) if (save.rvp[i][k] > 100) return 0;
     for (int i = 0; i < NS; i++) for (int k = 0; k < 4; k++) if (g->ins[i][k] > 100) return 0;
@@ -189,6 +189,11 @@ static void input(void)
     if (down >> B_LFO & 1u) page(ui.page == PG_LFO ? PG_HOME : PG_LFO);
     if (down >> B_ARP & 1u) { if (ui.page != PG_SING) page(PG_SING); }   /* ARP opens SINGING; pressed there it goes round: off, babble, chant */
     if (down >> B_GLO & 1u) { if (ui.page == PG_GLO) page(PG_HOME); else { page(PG_GLO); glo_peak = 0; glo_dmax = 0; } }
+    if (down >> B_OCTUP & 1u || down >> B_OCTDN & 1u) {      /* OCT+ and OCT-: a fifth up and a fifth down, round the circle of fifths */
+        static const char *const PCN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        lang.key = (uint8_t)((lang.key + (down >> B_OCTUP & 1u ? 1 : 11)) % 12);
+        app_say("KEY", PCN[(ROOT_PC + key_semis(&lang) + 12) % 12]);
+    }
     if (down >> B_PLAY & 1u) {
         playing = !playing;
         if (playing) { slot_left = 0.0f; started = 0; dn_rel = 1.0f; } else engine_release();
@@ -202,11 +207,9 @@ static void input(void)
         app_say(plat_store_save(OBJ_SETTINGS, &save, sizeof save) ? "SAVE FAILED" : "SAVED", "");
     }
     if (ui.page == PG_FX) fx_keys(keys);
-    else if (ui.page == PG_HOME)
-        for (int k = 0; k < NS; k++) {
-            if (kdown >> WHITE[k] & 1u) { talk_req = (int8_t)k; app_say(SNAME[k], "SPEAKS"); }
-            if (kdown >> BLACK[k] & 1u) { lang.sp[k].muted ^= 1; app_say(SNAME[k], lang.sp[k].muted ? "MUTED" : "ON"); }
-        }
+    else                                                              /* everywhere else all the keys play the piano, F3 up to G5 */
+        for (int k = 0; k < NKEYS; k++)
+            if (kdown >> k & 1u) piano_hit((float)(53 + k), 0.78f, k & 1);
     ui.btn = btn; ui.keys = keys;
 
     int e;

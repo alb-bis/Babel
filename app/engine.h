@@ -235,8 +235,9 @@ static void piano_next(float *l, float *r)
 /* ---- DRONE: two notes (a note and, if the harmony allows, its fifth), six saws, a slow filter that opens and closes; TALK doubles it, then triples it.
  * The idea is the drone of Submerged, an effect there; the doubler is Sunnn's. */
 #define DN_X 6.0f                                       /* seconds a note takes to come in */
-static float dn_ft[2];                                  /* the notes the word asks for (0: none) */
-static float dr_f[2], dr_t[2], dr_g, dr_gt, dr_gm, dr_ga, dr_ph[6], dr_lp[2][2], dr_lfo, dn_rel = 1.0f;
+static float dn_ft[3];                                  /* the notes the word asks for (0: none) */
+static uint8_t bloom_dr = 1;                                     /* the drone's second voice of each side also opens out of the root (test) */
+static float dr_f[3], dr_t[3], dr_g, dr_gt, dr_gm, dr_ga, dr_ph[6], dr_lp[2][2], dr_lfo, dn_rel = 1.0f;
 static senv_t dn_e;
 static float dn_bright, dn_cut;
 static int drone_layers(void) { return dr_g > 0.001f ? 1 + (dn_ft[1] > 0.0f) : 0; }
@@ -269,7 +270,7 @@ static void wide(float x, float w, float *l, float *r)
 }
 static void drone_next(float *out_l, float *out_r)
 {
-    if (dn_ft[0] > 0.0f) { dr_t[0] = dn_ft[0]; dr_t[1] = dn_ft[1] > 0.0f ? dn_ft[1] : 2.0f * dn_ft[0]; }   /* no second note: its octave */
+    if (dn_ft[0] > 0.0f) { dr_t[0] = dn_ft[0]; dr_t[1] = dn_ft[1] > 0.0f ? dn_ft[1] : 2.0f * dn_ft[0]; dr_t[2] = dn_ft[2] > 0.0f ? dn_ft[2] : dr_t[1]; }   /* no second note: its octave */
     if (dr_gt > 0.0f) { dr_gm = dr_gt; dr_g += dn_up / (DN_X * SR); if (dr_g > 1.0f) dr_g = 1.0f; }
     else { dr_g -= dn_rel * dn_down / (DN_X * SR); if (dr_g < 0.0f) dr_g = 0.0f; }
     if (dr_gt == 0.0f && dr_g <= 0.0f) { *out_l = *out_r = 0.0f; return; }
@@ -277,8 +278,8 @@ static void drone_next(float *out_l, float *out_r)
     if (!(n16++ & 15u)) dr_ga = dr_gm * fm_sin_turns(dr_g * 0.25f);                  /* a quarter sine in and out */
     static uint8_t par; static float pv[2], nv[2], brv[2]; static svf_t brs[2];
     if (!(par++ & 1u)) {                                                             /* the saws and the filters are dark and slow: they run at half the rate, and the odd samples are the mean of two */
-        for (int v = 0; v < 2; v++) { if (dr_f[v] < 1.0f) dr_f[v] = dr_t[v]; dr_f[v] += (dr_t[v] - dr_f[v]) * 0.0004f; }   /* it glides to the new notes */
-        float fr[6] = {dr_f[0], dr_f[0] * 1.004f, dr_f[1] * 0.997f, dr_f[0] * 0.996f, dr_f[0] * 1.002f, dr_f[1] * 1.003f}, s2[2] = {0.0f, 0.0f};
+        for (int v = 0; v < 3; v++) { if (dr_f[v] < 1.0f) dr_f[v] = dr_t[v]; dr_f[v] += (dr_t[v] - dr_f[v]) * 0.0004f; }   /* it glides to the new notes */
+        float fr[6] = {dr_f[0], (bloom_dr ? dr_f[2] : dr_f[0]) * 1.004f, dr_f[1] * 0.997f, dr_f[0] * 0.996f, (bloom_dr ? dr_f[2] : dr_f[0]) * 1.002f, dr_f[1] * 1.003f}, s2[2] = {0.0f, 0.0f};
         dr_lfo += 0.117f * (2.0f / SR); if (dr_lfo >= 1.0f) dr_lfo -= 1.0f;
         float c = (0.072f + 0.07f * (0.5f - 0.5f * fm_sin_turns(dr_lfo + 0.25f))) * (0.5f + fm_clampf(dn_cut * cutm, 0.0f, 1.5f));   /* the vowel opens it a little */
         c = 2.0f * c - c * c;                                                        /* the same pole at twice the step */
@@ -341,24 +342,42 @@ static void engine_silence(void)
 static float slot_left;
 static uint32_t rv_blk;
 static int started;
+static int notes_t(int who, int pos, int *out)                     /* the language's notes, moved round the circle of fifths */
+{
+    int n = lang_notes(&lang, who, pos, out), s = key_semis(&lang);
+    for (int i = 0; i < n; i++) out[i] += s;
+    return n;
+}
 static void snd_sub(void)
 {
     int pos = (int)(lang.slot % NSYL), n, notes[8];
     const speaker_t *sp = lang.sp;
-    if (!sp[S_SUB].muted && (n = lang_notes(&lang, S_SUB, pos, notes)) > 0) {
+    if (!sp[S_SUB].muted && (n = notes_t(S_SUB, pos, notes)) > 0) {
         const syl_t *y = &sp[S_SUB].s[pos];
         sb.ft = midi_hz((float)notes[0]); if (sb.f < 1.0f) sb.f = sb.ft;
         sb.gt = 1.0f * lvl_sub * stress_g(S_SUB, pos); sb.bright = (float)y->v * 0.25f; senv_hit(&sb.e, y->c, 1.4f * onset_s[S_SUB]); vu[S_SUB] = 1.0f;
     } else sb.gt = 0.0f;
 }
+static float bloom_t; static int8_t bloom_lock = -1;              /* BLOOM: how far the pad's voices have opened out of a single note (0 = one note, 1 = the whole chord); it follows the language's complexity (opening from about the middle), slowly */
+static float bloom_k(int k)                                       /* voice k leaves the unison a little after the one before it */
+{
+    float x = (bloom_t - 0.18f * (float)(k - 1)) * (1.0f / 0.46f); x = x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
+    return x * x * (3.0f - 2.0f * x);
+}
+static void bloom_step(void)
+{
+    float tg = (lang.cx - 0.45f) * (1.0f / 0.35f); tg = tg < 0.0f ? 0.0f : tg > 1.0f ? 1.0f : tg;
+    bloom_t = bloom_lock >= 0 ? (float)bloom_lock : bloom_t + (tg - bloom_t) * 0.05f;
+}
 static void snd_pad(void)
 {
+    bloom_step();
     int pos = (int)(lang.slot % NSYL), n, notes[8];
     const speaker_t *sp = lang.sp;
-    if (!sp[S_PAD].muted && (n = lang_notes(&lang, S_PAD, pos, notes)) > 0) {
+    if (!sp[S_PAD].muted && (n = notes_t(S_PAD, pos, notes)) > 0) {
         const syl_t *y = &sp[S_PAD].s[pos];
         for (int k = 0; k < 4; k++) {
-            if (k < n) { pd.ft[k] = midi_hz((float)notes[k]); if (pd.f[k] < 1.0f) pd.f[k] = pd.ft[k]; pd.gt[k] = (k == 3 ? 0.55f : 1.0f) * lvl_pad * stress_g(S_PAD, pos); }
+            if (k < n) { pd.ft[k] = midi_hz(k ? (float)notes[0] + (float)(notes[k] - notes[0]) * bloom_k(k) : (float)notes[k]); if (pd.f[k] < 1.0f) pd.f[k] = pd.ft[k]; pd.gt[k] = (k == 3 ? 0.55f : 1.0f) * lvl_pad * stress_g(S_PAD, pos) * (bloom_k(n > 1 ? n - 1 : 1) + (1.0f - bloom_k(n > 1 ? n - 1 : 1)) * (1.0f / (float)n)); }
             else pd.gt[k] = 0.0f;
         }
         pd.bright = (float)y->v * 0.25f; senv_hit(&pd.e, y->c, 2.0f * onset_s[S_PAD]); vu[S_PAD] = 1.0f;
@@ -370,13 +389,13 @@ static void snd_drone(void)
     const speaker_t *sp = lang.sp;
     /* DRONE: it changes every other slot and holds its notes through the next; they glide to the new ones */
     if (lang.slot % DH == 0) {
-        if (!sp[S_DRONE].muted && (n = lang_notes(&lang, S_DRONE, pos, notes)) > 0) {
+        if (!sp[S_DRONE].muted && (n = notes_t(S_DRONE, pos, notes)) > 0) {
             const syl_t *y = &sp[S_DRONE].s[(lang.slot / DH) % NSYL];
             dn_str = stress_g(S_DRONE, (int)((lang.slot / DH) % NSYL));
-            dn_ft[0] = midi_hz((float)notes[0]); dn_ft[1] = n > 1 ? midi_hz((float)notes[1]) : 0.0f; dr_gt = dn_str;
+            dn_ft[0] = midi_hz((float)notes[0]); dn_ft[1] = n > 1 ? midi_hz(bloom_dr ? (float)notes[0] + (float)(notes[1] - notes[0]) * bloom_k(1) : (float)notes[1]) : 0.0f; dn_ft[2] = n > 2 ? midi_hz(bloom_dr ? (float)notes[0] + (float)(notes[2] - notes[0]) * bloom_k(2) : (float)notes[2]) : 0.0f; dr_gt = dn_str;
             dn_bright = (float)y->v * 0.25f;
             vu[S_DRONE] = 1.0f;
-        } else { dr_gt = 0.0f; dn_ft[0] = dn_ft[1] = 0.0f; }
+        } else { dr_gt = 0.0f; dn_ft[0] = dn_ft[1] = dn_ft[2] = 0.0f; }
     }
 }
 static void snd_piano(void)
@@ -384,7 +403,7 @@ static void snd_piano(void)
     int pos = (int)(lang.slot % NSYL), n, notes[8];
     const speaker_t *sp = lang.sp;
     /* PIANO: a figure of up to four notes, the gap between them from the mood */
-    if (!sp[S_PIANO].muted && (n = lang_notes(&lang, S_PIANO, pos, notes)) > 0) {
+    if (!sp[S_PIANO].muted && (n = notes_t(S_PIANO, pos, notes)) > 0) {
         /* five related figures per humour: same character, different shape (sanguine bounces, choleric hammers its root, melancholic and phlegmatic climb or fall) */
         static const float VEL[NS][5][4] = {
             {{1.0f, 0.5f, 0.8f, 0.45f}, {1.0f, 0.7f, 0.5f, 0.8f}, {0.8f, 1.0f, 0.5f, 0.7f}, {1.0f, 0.45f, 0.9f, 0.6f}, {0.9f, 0.6f, 0.45f, 1.0f}},

@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.9.4.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.9.5.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -50,10 +50,10 @@ time, so the harmony is always close to what came before.
 | EDIT | The temperament of the whole piece (below) |
 | HOME | Back to the wheel |
 | SEQ | The tower of Babel, swaying in the wind, with a line of old verse ("There was once a tower, and then there was none. Press SEQ to scatter its tongues."); pressed again, the tower and its words fade out and the home slowly fades in with a new world and new words |
-| White keys 1-4 | That voice speaks now |
-| Black keys 1-4 | Mute |
+| Keys | They play the piano, F3 up to G5 (on the FX page the first keys are the gestures) |
 | PLAY | Start and stop |
 | REC | Freeze the language, or let it live again |
+| OCT- / OCT+ | A fifth down / a fifth up round the circle of fifths: the whole piece moves to the new key (the key name is shown); twelve steps come back home. The key is saved |
 | SAVE | Keep the language and settings over power-off (the saved world returns as it was) |
 
 ## FX and EDIT
@@ -129,3 +129,7 @@ GPL-3.0-only (see `LICENSE`). Built on [fm1-base](https://github.com/charlesvest
 ### The ruler (HOME)
 
 The bottom right of HOME is a fact, not a control. The four shares ease slowly (about five seconds) and the humour clearly ahead rules the language; its temperament (SANGUINE, CHOLERIC, MELANCHOLIC, PHLEGMATIC) is written there in its colour, with four columns as tall as the shares above it. When the shares are nearly equal the old AUTO wheel of the seasons turns instead. LABITUR, LOQUERE and APERI stay at their defaults and have no control.
+
+### Bloom
+
+When the language grows complex (from about half way, and fully open by 0.8), the pad and the drone open out of a single note: their voices leave the unison one after the other and glide to the notes of their chord. When the complexity falls they close again. The pad's four voices and the drone's three notes go to the notes the language chose, so the chord always belongs to the current mode, and on the way they pass through chromatic notes.

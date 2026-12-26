@@ -27,6 +27,7 @@ typedef struct {
     float mood[NS];                                      /* 0..1 each: how far each humour has taken over */
     uint8_t ins[NS][4];                                  /* per voice: LEVEL, TONE, TALK, EAR (0..100) */
     uint8_t arp[4];                                      /* SINGING: how the piano sings its word: 0 off, 1 babble, 2 chant; then PACE, RANGE, GROWTH (0..100) */
+    uint8_t key;                                         /* the circle of fifths: 0..11 steps from the home key (OCT-/OCT+), kept across a new world */
     uint8_t fam;                                         /* the sound family (PRESET): 0..9, kept across a new world */
     uint8_t temp[4];                                     /* the temperament of the whole piece: COLD, MOIST, HOT, DRY, always 100 points in all (0..100 each) */
     uint8_t lfo[4];                                      /* INTONATION: what the speech's melody sways (0 pitch, 1 tone, 2 pan), then RATE, DEPTH, SPREAD (0..100) */
@@ -197,11 +198,11 @@ static int near_allowed(int who, int deg)
 
 static void lang_reset(lang_t *g, uint32_t seed)
 {
-    uint8_t keep[6] = {g->solve, g->coagula, g->ascendit, g->renovat, g->base_mode, g->fam};
+    uint8_t keep[7] = {g->solve, g->coagula, g->ascendit, g->renovat, g->base_mode, g->fam, g->key};
     uint8_t kins[NS][4], kenv[NS][4], karp[4], klfo[4], ktemp[4]; memcpy(klfo, g->lfo, sizeof klfo); memcpy(ktemp, g->temp, sizeof ktemp); memcpy(kins, g->ins, sizeof kins); memcpy(kenv, g->env, sizeof kenv); memcpy(karp, g->arp, sizeof karp);
     memset(g, 0, sizeof *g);
     memcpy(g->ins, kins, sizeof kins); memcpy(g->env, kenv, sizeof kenv); memcpy(g->arp, karp, sizeof karp); memcpy(g->lfo, klfo, sizeof klfo); memcpy(g->temp, ktemp, sizeof ktemp);
-    g->solve = keep[0]; g->coagula = keep[1]; g->ascendit = keep[2]; g->renovat = keep[3]; g->base_mode = keep[4]; g->fam = keep[5];
+    g->solve = keep[0]; g->coagula = keep[1]; g->ascendit = keep[2]; g->renovat = keep[3]; g->base_mode = keep[4]; g->fam = keep[5]; g->key = keep[6];
     g->rnd = seed ? seed : 0x9E3779B9u;
     for (int i = 0; i < 8; i++) lr_next(g);
     g->hoff = (uint8_t)lr_n(g, NS); g->hroot = 0; hroot_g = 0; g->visit = 0.0f; g->vdir = 0; g->mode = g->base_mode; g->cx = lang_cx_start; pn_level = g->cx < 0.2f ? 0 : g->cx < 0.4f ? 1 : g->cx < 0.7f ? 2 : 3;
@@ -351,6 +352,7 @@ static void lang_slot(lang_t *g, float slot_s, event_t *ev)
 }
 
 /* the notes a voice sounds in a slot (midi): its own first, then the ones it may add that clash with nobody; returns how many */
+static int key_semis(const lang_t *g) { int s = (7 * (int)g->key) % 12; return s > 6 ? s - 12 : s; }   /* each step up the circle is a fifth, folded to stay within a tritone of home */
 static int lang_notes(const lang_t *g, int who, int pos, int *out)
 {
     int vs = (int)(g->slot % NVS);                          /* pos is vs % NSYL */
