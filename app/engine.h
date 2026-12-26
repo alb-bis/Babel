@@ -207,7 +207,7 @@ uint32_t plat_ms(void);
 static volatile uint32_t pn_key_ms[NKEYS];                        /* when each key's note last sounded: the lights follow the piano */
 static void piano_hit(float midi, float vel, int side)
 {
-    { int kx = (int)(midi + 0.5f) - 53; while (kx < 0) kx += 12; while (kx >= NKEYS) kx -= 12; pn_key_ms[kx] = plat_ms(); }
+    { int kx = (int)(midi + 0.5f) - 53 - key_semis(&lang); while (kx < 0) kx += 12; while (kx >= NKEYS) kx -= 12; pn_key_ms[kx] = plat_ms(); }
     int k = 0;
     for (int i = 0; i < PN_V; i++) { if (!pn[i].on) { k = i; break; } if (pn[i].age > pn[k].age) k = i; }
     float p = 0.5f + (side ? 0.22f : -0.22f);
@@ -568,6 +568,9 @@ static void engine_frame(float *outl, float *outr)
     }
     float l = t[T_PIANO][0] + t[T_DRONE][0] + t[T_SUB][0] + t[T_PAD][0] + rvl * rv_ret + el * 0.9f;
     float r = t[T_PIANO][1] + t[T_DRONE][1] + t[T_SUB][1] + t[T_PAD][1] + rvr * rv_ret + er * 0.9f;
-    *outl = fm_tanhf(l * 0.8f);
-    *outr = fm_tanhf(r * 0.8f);
+    static float fi;                                                  /* the sound comes in over the first second and a half, so that the first notes do not jump out */
+    if (fi < 1.0f) fi += 1.0f / (1.5f * (float)SR);
+    float fg = fi >= 1.0f ? 1.0f : fi * fi * (3.0f - 2.0f * fi);
+    *outl = fm_tanhf(l * 0.8f) * fg;
+    *outr = fm_tanhf(r * 0.8f) * fg;
 }

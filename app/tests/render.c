@@ -35,6 +35,15 @@ int main(int c, char **v)
     int n = (int)(secs * SR);
     int16_t *buf = malloc((size_t)n * 4);
     double e = 0, pk = 0;
+    if (getenv("PNTEST")) {
+        for (int m = 53; m <= 80; m += (m < 70 ? 2 : 5)) {
+            for (int i = 0; i < PN_V; i++) pn[i].on = 0;
+            piano_hit((float)m, 0.78f, 0); double s = 0, s3 = 0; float pk = 0;
+            for (int i = 0; i < (int)SR; i++) { float l, rr; piano_next(&l, &rr); s += l * l; if (i < (int)SR / 4) s3 += l * l; if (fabsf(l) > pk) pk = fabsf(l); }
+            printf("midi %d  rms1s %.4f  rms250ms %.4f  peak %.3f\n", m, sqrt(s / SR), sqrt(s3 / (SR / 4)), pk);
+        }
+        return 0;
+    }
     float cxa = -1, cxb = 0, cxs = 1; { const char *cv = getenv("CXRAMP"); if (cv) sscanf(cv, "%f,%f,%f", &cxa, &cxb, &cxs); }
     if (getenv("BLOOMD")) bloom_dr = 1;
     { const char *bl = getenv("BLOOM"); if (bl && bl[0] == 'o') bloom_lock = 1; }

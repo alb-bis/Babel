@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 1.0.0.** It runs on the M-VAVE FM-1 and in the fm1-base host simulator.
+**Version 1.0.1.** It runs on the M-VAVE FM-1 and in the fm1-base host simulator.
 
 ## The screens
 
@@ -69,7 +69,7 @@ time, so the harmony is always close to what came before.
 | EDIT | The temperament of the whole piece (below) |
 | HOME | Back to the wheel |
 | SEQ | The tower of Babel, swaying in the wind, with a line of old verse ("There was once a tower, and then there was none. Press SEQ to scatter its tongues."); pressed again, the tower and its words fade out and the home slowly fades in with a new world and new words |
-| Keys | They play the piano, F3 up to G5 (on the FX page the first keys are the gestures). The lights of the keys follow the notes the piano plays, by itself or under your hands |
+| Keys | They play the piano, F3 up to G5, in the key of the piece: OCT-/OCT+ move them too (on the FX page the first keys are the gestures). The lights of the keys follow the notes the piano plays, by itself or under your hands |
 | PLAY | Start and stop |
 | REC | Freeze the language, or let it live again |
 | OCT- / OCT+ | A fifth down / a fifth up round the circle of fifths: the whole piece moves to the new key (the key name is shown); twelve steps come back home. The key is saved |

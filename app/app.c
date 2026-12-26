@@ -212,9 +212,9 @@ static void input(void)
         app_say(plat_store_save(OBJ_SETTINGS, &save, sizeof save) ? "SAVE FAILED" : "SAVED", "");
     }
     if (ui.page == PG_FX) fx_keys(keys);
-    else                                                              /* everywhere else all the keys play the piano, F3 up to G5 */
+    else                                                              /* everywhere else all the keys play the piano, F3 up to G5, in the key of the piece */
         for (int k = 0; k < NKEYS; k++)
-            if (kdown >> k & 1u) piano_hit((float)(53 + k), 0.78f, k & 1);
+            if (kdown >> k & 1u) piano_hit((float)(53 + k + key_semis(&lang)), 0.78f, k & 1);
     ui.btn = btn; ui.keys = keys;
 
     int e;
@@ -529,15 +529,15 @@ static void paint_home(void)
     }
 
     {   int bw = tw("COMPLEXITY"); float cx = lang_complexity(&lang);       /* bottom left: how complex the language has grown */
-        txt(8, 205, &FONT_XS, "COMPLEXITY", SOFT); box(8, 219, bw, 3, BAR); box(8, 219, (int)((float)bw * cx), 3, mixc(SOFT, INK, 120));
+        txt(8, 191, &FONT_XS, "LANGUAGE", SOFT); txt(8, 205, &FONT_XS, "COMPLEXITY", SOFT); box(8, 219, bw, 3, BAR); box(8, 219, (int)((float)bw * cx), 3, mixc(SOFT, INK, 120));
     }
     {   const char *nm = hdom < 0 ? "BALANCED" : HTEMP[hdom];                                   /* bottom right: who rules now, a fact, not a control: four columns for the shares as they have slowly become, and the temperament under them */
         uint32_t fa = now - hdom_ms; int al = fa > 2500u ? 255 : (int)(fa * 255u / 2500u);
         float mx = 0, mn = 100; for (int j = 0; j < 4; j++) { if (hdw[j] > mx) mx = hdw[j]; if (hdw[j] < mn) mn = hdw[j]; }
-        for (int j = 0; j < NS; j++) {
-            int h = (int)(hdw[j] * 0.7f + 0.5f); if (h < 2) h = 2; if (h > 30) h = 30;
+        for (int p = 0; p < NS; p++) {                                   /* the columns stand in the order of the knobs: K1 drone, K2 piano, K3 pad, K4 sub */
+            int j = HKN[p], h = (int)(hdw[j] * 0.7f + 0.5f); if (h < 2) h = 2; if (h > 30) h = 30;
             float f = (hdw[j] - mn) / (mx - mn + 1.0f);
-            box(180 + j * 14, 207 - h, 10, h, mixc(GROUND, SCOL[j], 50 + (int)(f * 200.0f)));
+            box(180 + p * 14, 207 - h, 10, h, mixc(GROUND, SCOL[j], 50 + (int)(f * 200.0f)));
         }
         box(176, 207, 56, 1, mixc(GROUND, INK, 60));
         spaced(232 - tw(nm), 212, nm, hdom < 0 ? SOFT : mixc(SOFT, SCOL[hdom], 40 + al * 200 / 255), 0);
