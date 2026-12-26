@@ -15,7 +15,7 @@
 
 #define SR 22050.0f
 
-static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN, .arp = {0, 60, 50, 50}, .lfo = {0, 35, 0, 50},
+static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN, .arp = {0, 60, 50, 50}, .lfo = {0, 35, 0, 50}, .temp = {25, 25, 25, 25},
     .ins = {{50, 100, 0, 50}, {50, 100, 35, 50}, {50, 100, 0, 50}, {50, 100, 50, 50}},
     .env = {{50, 50, 0, 0}, {50, 50, 0, 0}, {50, 50, 0, 0}, {50, 50, 0, 0}}};   /* ENV: ONSET, CODA, STRESS, CADENCE. TALK: the grand, saws and sines in balance, round, a moderate shimmer */
 static event_t event;
@@ -71,12 +71,15 @@ static float stress_g(int who, int pos) { float st = (float)lang.env[who][2] * 0
 
 /* what the sound as a whole is doing: the glide, the filters' opening, the room, how gritty */
 static float glide_k = 0.0005f, cutm = 1.0f, cutm_t = 1.0f, revm = 1.0f, gritv, lvl_sub = 1.0f, lvl_pad = 1.0f;
+static float qh_, qm_;                                   /* the temperament: heat (hot minus cold) and moisture (moist minus dry), -1..1 */
+static void temp_apply(void) { qh_ = ((float)lang.temp[2] - (float)lang.temp[0]) * 0.01f; qm_ = ((float)lang.temp[1] - (float)lang.temp[3]) * 0.01f; }
 static float slot_len = 4.0f, pn_gap = 1.25f, pn_vel = 1.0f, pn_soft = 0.0f;
 static int pn_count = 3, pn_shift = 0, pn_pat = 0, pn_var = 0, pn_prev = -1, pn_last[NS] = {-1, -1, -1, -1};
 
 static void mood_apply(void)
 {
     const float *m = lang.mood;
+    temp_apply();
     float A = lang.ascendit * 0.01f, S = lang.solve * 0.01f;
     cutm_t = fm_clampf((0.3f + 1.4f * A) * (1.0f + 0.5f * m[S_DRONE] + 0.25f * m[S_PIANO] - 0.45f * m[S_SUB] - 0.15f * m[S_PAD]), 0.12f, 2.4f);
     revm = fm_clampf(1.0f + 0.5f * m[S_PAD] + 0.4f * m[S_SUB] - 0.5f * m[S_DRONE], 0.4f, 1.8f);
@@ -95,6 +98,7 @@ static void mood_apply(void)
             pn_var = pn_last[pn_pat] < 0 ? 0 : (pn_last[pn_pat] + 1 + lr_n(&lang, 4)) % 5;
             pn_last[pn_pat] = pn_var; pn_prev = pn_pat;
         }
+        slot_len *= fm_exp2f(-0.45f * qh_); cutm_t = fm_clampf(cutm_t * fm_exp2f(0.8f * qh_ - (qm_ < 0.0f ? 0.5f * qm_ : 0.0f)), 0.12f, 2.4f); revm = fm_clampf(revm * (1.0f + 0.5f * qm_), 0.3f, 2.2f);
         pn_gap = slot_len * g / sw; pn_vel = v / sw; pn_soft = so / sw; pn_shift = pn_level < 2 && lo / sw > 0.5f ? -12 : 0;
     }
 }
@@ -261,11 +265,10 @@ static float s16(void) { return slot_len * SR * 0.125f; }
 #include "echo.h"
 static void fx_clear(void)
 {
-    memset(ch_a, 0, sizeof ch_a); memset(ch_b, 0, sizeof ch_b); memset(fl_a, 0, sizeof fl_a); memset(fl_b, 0, sizeof fl_b);
-    memset(rb_a, 0, sizeof rb_a); memset(rb_b, 0, sizeof rb_b);
-    memset(fxs, 0, sizeof fxs); memset(fxg, 0, sizeof fxg); memset(fx_rv, 0, sizeof fx_rv); memset(fx_dl, 0, sizeof fx_dl); memset(fx_dr, 0, sizeof fx_dr);
+    memset(fxs, 0, sizeof fxs); memset(fxg, 0, sizeof fxg); memset(fx_rv, 0, sizeof fx_rv); memset(fx_dl, 0, sizeof fx_dl);
     memset(fx_live, 0, sizeof fx_live);
-    dub_clear(); for (int q = 0; q < PDL_N; q++) pdl_b[0][q] = pdl_b[1][q] = 0; pdl_lp[0] = pdl_lp[1] = 0.0f;
+    for (int q = 0; q < PDL_N; q++) { pdl_b[0][q] = 0; pdl_b[1][q] = 0; }
+    pdl_lp[0] = pdl_lp[1] = 0.0f;
     memset(bd_l, 0, sizeof bd_l); memset(bd_r, 0, sizeof bd_r); bd_d = 0.0f; memset(bd_f, 0, sizeof bd_f);
     memset(rvi_b, 0, sizeof rvi_b); memset(rve_b, 0, sizeof rve_b);
     memset(rvt_a, 0, sizeof rvt_a); memset(rvt_b, 0, sizeof rvt_b); memset(rvt_c, 0, sizeof rvt_c); memset(rvt_d, 0, sizeof rvt_d);
@@ -297,7 +300,7 @@ static void engine_silence(void)
 }
 
 /* ---- the clock: a slot is one syllable */
-static float slot_left, fx_phase;
+static float slot_left;
 static uint32_t rv_blk;
 static int started;
 static void snd_sub(void)
@@ -406,10 +409,11 @@ static void (*const SND[NS])(void) = {snd_piano, snd_drone, snd_sub, snd_pad};
 static void sound_slot(void)
 {
     for (int i = 0; i < NS; i++) {
-        onset_s[i] = env_f(i, 0, 0.07f); rel_s[i] = 1.0f / env_f(i, 1, 0.07f);
+        onset_s[i] = env_f(i, 0, 0.07f) * fm_exp2f(-0.9f * qh_ + (qm_ > 0.0f ? 0.7f * qm_ : 1.2f * qm_)); rel_s[i] = 1.0f / (env_f(i, 1, 0.07f) * fm_exp2f(qm_ > 0.0f ? 1.3f * qm_ : 2.2f * qm_));
     }
-    pn_ck = env_f(S_PIANO, 1, 0.05f);
+    pn_ck = env_f(S_PIANO, 1, 0.05f) * fm_exp2f(qm_ > 0.0f ? 1.2f * qm_ : 2.6f * qm_);
     dn_up = 1.0f / env_f(S_DRONE, 0, 0.04f); dn_down = 1.0f / env_f(S_DRONE, 1, 0.04f);
+    if (qm_ < 0.0f) { dn_up *= fm_exp2f(-2.6f * qm_); dn_down *= fm_exp2f(-2.6f * qm_); }
     for (int i = 0; i < NS; i++) {
         SND[i]();
     }
@@ -456,7 +460,7 @@ static void engine_frame(float *outl, float *outr)
     dl *= de; dr *= de;
     x[S_PIANO] = 0.5f * (pl + pr);
     /* the four voices, each through its own inserts, then the sends: echo, room, and the dub effects */
-    float t[NT][2], snd_run = 0.0f, snd_orb = 0.0f, snd_sw = 0.0f, send_d = 0.0f, send_r = 0.0f, dry[NT];
+    float t[NT][2], send_d = 0.0f, send_r = 0.0f, dry[NT];
     t[T_PIANO][0] = pl * LEVEL[S_PIANO]; t[T_PIANO][1] = pr * LEVEL[S_PIANO];
     t[T_DRONE][0] = dl * LEVEL[S_DRONE]; t[T_DRONE][1] = dr * LEVEL[S_DRONE];
     t[T_SUB][0] = t[T_SUB][1] = x[S_SUB] * LEVEL[S_SUB];
@@ -474,40 +478,23 @@ static void engine_frame(float *outl, float *outr)
         }
     }
     for (int i = 0; i < NT; i++) dry[i] = 0.5f * (t[i][0] + t[i][1]);
-    {
-        float sp = s16();
-        fx_phase += 1.0f / (32.0f * sp); if (fx_phase >= 1.0f) fx_phase -= 1.0f;
-        float pos = fx_phase, t16 = FRAC(pos * 2.0f) * 16.0f;
-        fx_ramp();
-        fx_pos2 = pos;
-        for (int i = 0; i < NT; i++) {
-            float *a = &t[i][0], *b = &t[i][1];
-            if ((fx_idle[i] && nf.rise_g[i] == 0.0f) || (dbg_off & 16u)) {
-                fx_idle_rec(i, *a, *b);
-                float m0 = 0.5f * (*a + *b); send_d += m0 * fx_dl[i]; send_r += m0 * fx_rv[i];
-                continue;
-            }
-            fx_process(i, a, b, t16, sp); rise_process(i, a, b, pos);
-            float m = 0.5f * (*a + *b);
-            snd_run += m * (float)fx_am[i][AM_RUNAWAY] * 0.018f;
-            snd_orb += m * (float)fx_am[i][AM_ORBIT] * 0.03f;
-            snd_sw += m * (float)fx_am[i][AM_SWELL] * 0.036f;
-            send_d += m * fx_dl[i];
-            send_r += m * fx_rv[i];
-        }
-        float dubl, dubr;
-        dub_process(snd_run, snd_orb, snd_sw, sp, pos, (int)(pos * 4.0f), &dubl, &dubr);
-        t[T_PAD][0] += dubl * 0.35f; t[T_PAD][1] += dubr * 0.35f;
+    fx_ramp();
+    for (int i = 0; i < NT; i++) {
+        float *a = &t[i][0], *b = &t[i][1];
+        if (!fx_idle[i] && !(dbg_off & 16u)) fx_process(i, a, b);
+        float m = 0.5f * (*a + *b);
+        send_d += m * (fx_dl[i] + (i == T_PIANO && qh_ < 0.0f ? -0.65f * qh_ : 0.0f));
+        send_r += m * fx_rv[i];
     }
     if (!(rv_blk++ & 255u)) rv_apply(25.0f * (revm - 1.0f));
     float fl = 0.0f, fr = 0.0f;
     for (int i = 0; i < NS; i++) if (rv_g[i] >= 0.0005f) rv_feed(i, dry[i], &fl, &fr);
     float el = 0.0f, er = 0.0f, ea = 0.0f;
-    { float dlm = 0.0f; for (int i = 0; i < NT; i++) dlm = fm_maxf(dlm, fx_dl[i]); if (dlm > 0.002f) ea = 0.55f; }
+    { float dlm = 0.0f; for (int i = 0; i < NT; i++) dlm = fm_maxf(dlm, fx_dl[i]); if (dlm > 0.002f || qh_ < 0.0f) ea = 0.55f; }
     repeat_fx(send_d, send_d, ea, &el, &er);
     float rvl, rvr, rb = send_r * 0.05f;
     if (dbg_off & 32u) rvl = rvr = 0.0f; else reverb_hr(rb + fl * 0.17f, rb + fr * 0.17f, &rvl, &rvr);
-    {   float cd = (float)lang.env[S_PIANO][3] * 0.01f, fb = 0.25f + 0.4f * cd, x = 0.5f * (t[T_PIANO][0] + t[T_PIANO][1]);
+    {   float cd0 = (float)lang.env[S_PIANO][3] * 0.01f, cd = fm_clampf(cd0 * (qm_ < 0.0f ? 1.0f + qm_ : 1.0f) + 0.45f * (qh_ < 0.0f ? -qh_ : 0.0f), 0.0f, 1.0f), fb = 0.25f + 0.4f * cd, x = 0.5f * (t[T_PIANO][0] + t[T_PIANO][1]);
         float yl = (float)pdl_b[0][(pdl_w + PDL_N - 6800) % PDL_N] * (1.0f / 20000.0f), yr = (float)pdl_b[1][(pdl_w + PDL_N - 10200) % PDL_N] * (1.0f / 20000.0f);
         pdl_lp[0] += (yl - pdl_lp[0]) * 0.35f; pdl_lp[1] += (yr - pdl_lp[1]) * 0.35f;
         float wl = fm_clampf(x * 0.7f + fb * pdl_lp[1], -1.5f, 1.5f), wr = fm_clampf(fb * pdl_lp[0], -1.5f, 1.5f);

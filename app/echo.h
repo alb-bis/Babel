@@ -86,7 +86,7 @@ static void rv_apply(float mood_size)                                    /* the 
     rv_dc = fm_minf(0.97f, 0.55f * fm_exp2f((50.0f - dm) * 0.04f)); for (int q = 1; q < 2 * RVD; q *= 2) rv_dc = 1.0f - (1.0f - rv_dc) * (1.0f - rv_dc);   /* the reverb runs at half the rate */
     rv_wd = (float)rvp[NS][2] * 0.02f; rv_ret = 0.7f * (float)rvp[NS][3] * 0.02f;
     for (int i = 0; i < NS; i++) {
-        rv_g[i] = (float)rvp[i][0] * 0.01f;
+        rv_g[i] = fm_clampf((float)rvp[i][0] * 0.01f * (1.0f + 0.8f * qm_) + 0.2f * qm_, 0.0f, 1.5f);
         float tn = (float)rvp[i][1] * 0.01f; rv_ta[i] = 0.04f + 0.96f * tn * tn;
         rv_n[i] = (int)((float)rvp[i][2] * 0.01f * (float)(RV_PRE - 2));
         float pn = (float)rvp[i][3] * 0.01f; rv_gl[i] = fm_minf(1.0f, 2.0f * (1.0f - pn)); rv_gr[i] = fm_minf(1.0f, 2.0f * pn);

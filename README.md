@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.8.1.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.9.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -34,11 +34,11 @@ time, so the harmony is always close to what came before.
 
 | Control | Function |
 | --- | --- |
-| K1 LABITUR | How much words melt: mishearing, coinage and longer glides |
-| K2 LOQUERE | How often the voices influence each other |
-| K3 APERI | The sound closes or opens (global filter cutoff) |
-| K4 REGE | Who holds the prestige: AUTO (the seasons), or PIANO, DRONE, SUB, PAD (the bar shows AUTO first, then the four humours) |
-| PRESET | On HOME: jumps at once to the next or previous humour, skipping the one before; its name shows at the top for two seconds, and the piano plays one of that humour's five figures |
+| K1 DRONE | The share of the choleric humour (fire). The four shares always add up to 100: raising one lowers the others |
+| K2 PIANO | The share of the sanguine humour (air) |
+| K3 PAD | The share of the phlegmatic humour (water) |
+| K4 SUB | The share of the melancholic humour (earth) |
+| PRESET | Free for now (it will change the sound of the drone, pad and sub) |
 | SELECT | Speed (length of a step, 4 to 16 s) |
 | SEL | The instruments page (below) |
 | ENV | The pronunciation page (below) |
@@ -47,7 +47,7 @@ time, so the harmony is always close to what came before.
 | GLO | Diagnostics: CPU load with a history, peak, xruns, draw time, switches to turn each block off, including the drone's doubler (SELECT picks it, K1 toggles), the number of drone notes sounding, step length, mode, how different the words are, the four humours |
 | ALGORITHM | Colour of the modes: turns the four humours' modes together (Lydian to Phrygian) |
 | FX | The FX page (below) |
-| EDIT | The room (below) |
+| EDIT | The temperament of the whole piece (below) |
 | HOME | Back to the wheel |
 | SEQ | The tower of Babel, swaying in the wind, with a line of old verse ("There was once a tower, and then there was none. Press SEQ to scatter its tongues."); pressed again, the tower and its words fade out and the home slowly fades in with a new world and new words |
 | White keys 1-4 | That voice speaks now |
@@ -58,12 +58,9 @@ time, so the harmony is always close to what came before.
 
 ## FX and EDIT
 
-The **FX** page is Sunnn's (after Submerged's and MemCard's), without what only a drum machine needs. Twenty effects on the keys:
-a tap latches one, a hold is momentary, the last key clears. **SELECT** picks the voice they act on (PIANO, DRONE, SUB, PAD or ALL);
-K1-K4 set RUNAWAY, RISE, ORBIT and SWELL for that voice. The page also shows the CPU load.
+The **FX** page has four gestures, from Sunnn's FX page (after Submerged's and MemCard's); the sixteen other effects and the four dub macros were tried on the device and left out. On the first four keys: TREMOLO (the voice shakes), REVERB (the word fills the hall), DELAY (the word comes back) and LOWPASS (the word heard through a wall). A tap latches one, a hold is momentary, the fifth key clears. **SELECT** picks the voice they act on (PIANO, DRONE, SUB, PAD or ALL); K1-K4 say how much of each there is, for that voice. The page also shows the CPU load.
 
-The **EDIT** page is the room, a plate reverb: for each voice SEND, TONE, PRE (pre-delay) and PAN, and for the room itself SIZE, DAMP,
-WIDTH and RETURN (SELECT chooses the voice or ROOM). The melancholic and phlegmatic moods lengthen the room.
+The **EDIT** page is the temperament of the whole piece, after the four qualities of the humours: COLD, MOIST, HOT and DRY, which share 100 points between them (raise one and the others give way, in proportion to what they had). K1-K4 set them. A plant in the wind (the same wind as the tower) shows it: its roots reach toward the quality that weighs most, and the further a quality has grown, the more its root branches. HOT quickens the speech and opens the timbre, with sharper attacks; COLD slows it, darkens it and sends the piano's word far away in a repeating echo; MOIST lengthens the codas and the room, and softens the attacks; DRY cuts the codas short, takes the room away and makes the attacks crisp. The room's own settings, and each voice's send to it, are fixed now.
 
 The **SEL** page shows one instrument at a time (SELECT picks it): LEVEL, TONE (a low-pass for that voice), TALK (the voice's timbre)
 and EAR (how readily it listens and learns). TALK is the voice's timbre: PIANO switches from the grand (spoken) to the Rhodes (sung); DRONE goes from one voice to two and then three (a doubler, then a tripler), SUB from round to gritty, PAD from soft to glassy.
@@ -128,3 +125,7 @@ GPL-3.0-only (see `LICENSE`). Built on [fm1-base](https://github.com/charlesvest
   [fatiherikli](https://github.com/fatiherikli/language-evolution-simulation), forked by
   [benjl](https://github.com/benjl/language-evolution-simulation). No code is copied from it.
 - Type: Jost, by indestructible type*, SIL OFL 1.1 (`app/jost-OFL.txt`).
+
+### The ruler (HOME)
+
+The bottom right of HOME is a fact, not a control. The four shares ease slowly (about five seconds) and the humour clearly ahead rules the language; its temperament (SANGUINE, CHOLERIC, MELANCHOLIC, PHLEGMATIC) is written there in its colour, with four segments as wide as the shares. When the shares are nearly equal the old AUTO wheel of the seasons turns instead. LABITUR, LOQUERE and APERI stay at their defaults and have no control.
