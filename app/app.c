@@ -441,9 +441,9 @@ static void paint_home(void)
     uint32_t now = plat_ms();
     {                                                      /* a faint glow of the ruling humour's colour spreading from the diamond */
         int dom = 0; for (int q = 1; q < NS; q++) if (lang.mood[q] > lang.mood[dom]) dom = q;
-        for (int k = 1; k <= 7; k++) {
-            float a = (float)(2 * CELL + 4 * k), cx = CX, cy = CY;
-            uint16_t c = mixc(GROUND, SCOL[dom], (int)(lang.mood[dom] * (256.0f - 22.0f * (float)k)));
+        for (int k = 1; k <= 3; k++) {                        /* three lines, so that they stay inside the screen */
+            float a = (float)(2 * CELL + 3 * k), cx = CX, cy = CY;
+            uint16_t c = mixc(GROUND, SCOL[dom], (int)(lang.mood[dom] * (256.0f - 60.0f * (float)k)));
             aline(cx - a, cy, cx, cy - a, c); aline(cx, cy - a, cx + a, cy, c); aline(cx + a, cy, cx, cy + a, c); aline(cx, cy + a, cx - a, cy, c);
         }
     }
@@ -523,7 +523,7 @@ static void paint_home(void)
     {   int bw = tw("COMPLEXITY"); float cx = lang_complexity(&lang);       /* bottom left: how complex the language has grown */
         txt(8, 205, &FONT_XS, "COMPLEXITY", SOFT); box(8, 219, bw, 3, BAR); box(8, 219, (int)((float)bw * cx), 3, mixc(SOFT, INK, 120));
     }
-    {   const char *nm = HTEMP[lang.holder];                                   /* bottom right: who rules now, a fact, not a control: four columns for the shares as they have slowly become, and the temperament under them */
+    {   const char *nm = hdom < 0 ? "BALANCED" : HTEMP[hdom];                                   /* bottom right: who rules now, a fact, not a control: four columns for the shares as they have slowly become, and the temperament under them */
         uint32_t fa = now - hdom_ms; int al = fa > 2500u ? 255 : (int)(fa * 255u / 2500u);
         float mx = 0, mn = 100; for (int j = 0; j < 4; j++) { if (hdw[j] > mx) mx = hdw[j]; if (hdw[j] < mn) mn = hdw[j]; }
         for (int j = 0; j < NS; j++) {
@@ -532,7 +532,7 @@ static void paint_home(void)
             box(180 + j * 14, 207 - h, 10, h, mixc(GROUND, SCOL[j], 50 + (int)(f * 200.0f)));
         }
         box(176, 207, 56, 1, mixc(GROUND, INK, 60));
-        spaced(232 - tw(nm), 212, nm, mixc(SOFT, SCOL[lang.holder], 40 + al * 200 / 255), 0);
+        spaced(232 - tw(nm), 212, nm, hdom < 0 ? SOFT : mixc(SOFT, SCOL[hdom], 40 + al * 200 / 255), 0);
     }
     if (ui.msg_until > now) { t[0] = 0; cat(t, ui.msg); } else event_text(t);
     spaced_c(120, 229, t, SOFT, 0);
@@ -987,12 +987,12 @@ static void paint_intro(int t)
     }
     {   /* the lines of a humour that has ruled for long, round the diamond: lit to the full, and passing from colour to colour; later they draw in */
         float phase = (float)ut / 1500.0f;
-        for (int k = 1; k <= 7; k++) {
-            float r0 = (float)(2 * CELL + 4 * k), target = INTRO_STYLE == 1 ? 0.0f : (float)(2 * CELL - 1);
-            uint32_t s0 = 5600u + (uint32_t)(k - 1) * 110u;
+        for (int k = 1; k <= 3; k++) {
+            float r0 = (float)(2 * CELL + 3 * k), target = INTRO_STYLE == 1 ? 0.0f : (float)(2 * CELL - 1);
+            uint32_t s0 = 5600u + (uint32_t)(k - 1) * 250u;
             float p = (float)ease(ramp(ut, s0, s0 + 1700u)) / 256.0f;
             float r = r0 + (target - r0) * p;
-            int br = (256 - 24 * k) * appear / 256;
+            int br = (256 - 60 * k) * appear / 256;
             br = (int)((float)br * (1.0f - p));
             if (br <= 2 || r < 2.0f) continue;
             float f = phase - (float)k * 0.12f; if (f < 0) f += 400.0f;

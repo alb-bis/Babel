@@ -125,14 +125,16 @@ static struct { float ph, f, ft, g, gt, bright; senv_t e; } sb;
 static uint16_t dbg_off;                                  /* diagnostic: blocks switched off from the GLO page (bit set = off: 1 piano, 2 drone, 4 sub, 8 pad, 16 fx, 32 reverb, 64 the drone's side saws, 128 its sines, 256 its breath) */
 
 #define sfam (lang.fam)                                    /* the sound family: 0 SAW, 1 ORGAN, 2 GLASS, 3 BREATH, then 4 WOOD, 5 CHOIR, 6 TIDE, 7 BRASS, 8 PULSE, 9 STRING (drone, pad and sub; GLASS also takes the Rhodes) */
-static const float HW[10][5] = {{0}, {0}, {0}, {0}, {1, 0, 0.4f, 0, 0.15f}, {1, 0.7f, 0.35f, 0.15f, 0.05f}, {1, 0, 0, 0, 0}, {1, 0.9f, 0.7f, 0.5f, 0.3f}, {1, 0, 0.6f, 0, 0.4f}, {1, 0.5f, 0.33f, 0.25f, 0.2f}};
+static const float HW[10][5] = {{0}, {1, 0.5f, 0.3f, 0, 0}, {0}, {1, 0, 0.25f, 0, 0},  {1, 0, 0.4f, 0, 0.15f}, {1, 0.7f, 0.35f, 0.15f, 0.05f}, {1, 0, 0, 0, 0}, {1, 0.9f, 0.7f, 0.5f, 0.3f}, {1, 0, 0.6f, 0, 0.4f}, {1, 0.5f, 0.33f, 0.25f, 0.2f}};
 #define WTN 256
 static float wt[WTN + 1] PLAT_POOL; static uint8_t wt_fam = 0xFF;   /* one cycle of the family's five partials, rebuilt when the family changes */
 static void wt_build(int f)
 {
     float n = 0.0f; for (int h = 0; h < 5; h++) n += HW[f][h];
+    if (f == 2) n = 1.0f;
     for (int q = 0; q <= WTN; q++) {
         float s = 0.0f, ph = (float)q * (1.0f / (float)WTN);
+        if (f == 2) { wt[q] = fm_sin_turns(wrap1(ph + 0.075f * fm_sin_turns(wrap1(ph * 2.0f)))) * 1.1f; continue; }          /* GLASS: a bell, FM at a ratio of two, one cycle */
         for (int h = 0; h < 5; h++) if (HW[f][h] != 0.0f) s += HW[f][h] * fm_sin_turns(wrap1(ph * (float)(h + 1)));
         wt[q] = s * (1.6f / (n + 0.6f));
     }
@@ -144,7 +146,7 @@ static inline float addw(int f, float ph)
     return wt[i] + (wt[i + 1] - wt[i]) * fr;
 }
 static float vib_ph, vibr = 1.0f;
-static const float LVLF[10] = {1.0f, 0.72f, 0.62f, 0.85f, 0.95f, 1.0f, 0.8f, 1.1f, 1.0f, 1.0f};   /* the families are made as loud as each other */
+static const float LVLF[10] = {1.00f, 0.90f, 0.63f, 0.82f, 0.94f, 1.06f, 0.77f, 1.21f, 1.04f, 1.10f};   /* the families are made as loud as each other */
 static float sub_next(void)
 {
     sb.f += (sb.ft - sb.f) * glide_k;
@@ -167,6 +169,8 @@ static float pad_next(void)
     float tot = 0.0f, px = ((float)lang.ins[S_PAD][2] - 50.0f) * 0.02f, pw_ = 1.0f + 0.8f * px;   /* TALK: from soft (narrow, dark) to glassy (wide, bright) */
     vib_ph += 5.3f * (1.0f / SR); if (vib_ph >= 1.0f) vib_ph -= 1.0f; vibr = 1.0f + (sfam == 5 ? 0.004f : sfam == 9 ? 0.003f : 0.0f) * fm_sin_turns(vib_ph);
     float dsp = sfam == 6 ? 4.0f : 1.0f;
+    static float bpf[4]; static uint8_t bpc;
+    if (sfam == 3 && !(bpc++ & 31u)) for (int k = 0; k < 4; k++) bpf[k] = svf_f(pd.f[k] * 3.0f * lfo_vm[S_PAD]);
     for (int k = 0; k < 4; k++) {
         pd.f[k] += (pd.ft[k] - pd.f[k]) * glide_k;
         pd.g[k] += (pd.gt[k] - pd.g[k]) * (pd.gt[k] < pd.g[k] ? 0.0004f * rel_s[S_PAD] : 0.0004f);
@@ -175,13 +179,10 @@ static float pad_next(void)
         float d0 = dt * (1.0f - 0.004f * pw_ * dsp), d1 = dt * (1.0f + 0.0043f * pw_ * dsp);
         pd.p[k][0] += d0; if (pd.p[k][0] >= 1.0f) pd.p[k][0] -= 1.0f;
         pd.p[k][1] += d1; if (pd.p[k][1] >= 1.0f) pd.p[k][1] -= 1.0f;
-        if (sfam >= 4) tot += (addw(sfam, pd.p[k][0]) + addw(sfam, pd.p[k][1])) * pd.g[k] * 1.2f;
-        else if (sfam == 1) tot += (fm_sin_turns(pd.p[k][0]) + 0.5f * fm_sin_turns(wrap1(pd.p[k][0] * 2.0f)) + fm_sin_turns(pd.p[k][1]) + 0.5f * fm_sin_turns(wrap1(pd.p[k][1] * 2.0f))) * pd.g[k] * 1.4f;   /* ORGAN: a choir of sines */
-        else if (sfam == 2) {                                                                                               /* GLASS: bells that ring and then go */
-            pd.pm[k][0] = wrap1(pd.pm[k][0] + d0 * 2.0f); pd.pm[k][1] = wrap1(pd.pm[k][1] + d1 * 2.0f);
-            float ix = 0.3f + 1.2f * pd.cut;
-            tot += (fm_sin_turns(wrap1(pd.p[k][0] + ix * 0.16f * fm_sin_turns(pd.pm[k][0]))) + fm_sin_turns(wrap1(pd.p[k][1] + ix * 0.16f * fm_sin_turns(pd.pm[k][1])))) * pd.g[k] * 1.6f;
-        } else if (sfam == 3) tot += (fm_sin_turns(pd.p[k][0]) + fm_sin_turns(pd.p[k][1]) + 0.25f * fm_sin_turns(wrap1(pd.p[k][0] * 3.0f)) + svf_bp(&pd.bp[k], noise(), svf_f(pd.f[k] * 3.0f * lfo_vm[S_PAD]), 0.3f) * 3.0f) * pd.g[k] * 0.9f;   /* BREATH: air through each note's own resonance */
+        if (sfam) {                                                                                                  /* every family but SAW reads its one-cycle table; BREATH adds air through each note's resonance */
+            tot += (addw(sfam, pd.p[k][0]) + addw(sfam, pd.p[k][1])) * pd.g[k] * 1.2f;
+            if (sfam == 3) tot += svf_bp(&pd.bp[k], noise(), bpf[k], 0.3f) * 2.5f * pd.g[k];
+        }
         else tot += (saw(pd.p[k][0], d0) + saw(pd.p[k][1], d1)) * pd.g[k];
     }
     pd.cut += (pd.bright - pd.cut) * 0.0002f;
@@ -235,7 +236,6 @@ static void piano_next(float *l, float *r)
  * The idea is the drone of Submerged, an effect there; the doubler is Sunnn's. */
 #define DN_X 6.0f                                       /* seconds a note takes to come in */
 static float dn_ft[2];                                  /* the notes the word asks for (0: none) */
-static float dr_pm[6];
 static float dr_f[2], dr_t[2], dr_g, dr_gt, dr_gm, dr_ga, dr_ph[6], dr_lp[2][2], dr_lfo, dn_rel = 1.0f;
 static senv_t dn_e;
 static float dn_bright, dn_cut;
@@ -285,13 +285,10 @@ static void drone_next(float *out_l, float *out_r)
         for (int k = 0; k < 6; k++) {
             dr_ph[k] += fr[k] * lfo_vm[S_DRONE] * vibr * (2.0f / SR); if (dr_ph[k] >= 1.0f) dr_ph[k] -= 1.0f;
             float wv = k % 3 == 2 ? 0.6f : 1.0f;
-            if (sfam >= 4) s2[k / 3] += addw(sfam, dr_ph[k]) * wv * 1.2f;
-            else if (sfam == 1) s2[k / 3] += (fm_sin_turns(dr_ph[k]) + 0.5f * fm_sin_turns(wrap1(dr_ph[k] * 2.0f)) + 0.3f * fm_sin_turns(wrap1(dr_ph[k] * 3.0f))) * wv * 1.3f;   /* ORGAN: pipes */
-            else if (sfam == 2) { dr_pm[k] += fr[k] * 2.0f * (2.0f / SR); if (dr_pm[k] >= 1.0f) dr_pm[k] -= 1.0f; s2[k / 3] += fm_sin_turns(wrap1(dr_ph[k] + 0.18f * fm_sin_turns(dr_pm[k]))) * wv * 2.0f; }   /* GLASS: long bells */
-            else if (sfam == 3) s2[k / 3] += (fm_sin_turns(dr_ph[k]) + 0.25f * fm_sin_turns(wrap1(dr_ph[k] * 2.0f))) * wv * 1.5f;   /* BREATH: a soft tone with air over it */
+            if (sfam) s2[k / 3] += addw(sfam, dr_ph[k]) * wv * 1.2f;
             else s2[k / 3] += (2.0f * dr_ph[k] - 1.0f) * wv;
         }
-        if (sfam == 3) for (int n = 0; n < 2; n++) brv[n] = svf_bp(&brs[n], noise(), svf_f(dr_f[n] * 4.0f), 0.3f) * 0.9f;
+        if (sfam == 3) { static float brf[2]; static uint8_t brc; if (!(brc++ & 15u)) { brf[0] = svf_f(dr_f[0] * 4.0f); brf[1] = svf_f(dr_f[1] * 4.0f); } for (int n = 0; n < 2; n++) brv[n] = svf_bp(&brs[n], noise(), brf[n], 0.3f) * 0.9f; }
         for (int n = 0; n < 2; n++) { dr_lp[n][0] += (s2[n] - dr_lp[n][0]) * c; dr_lp[n][1] += (dr_lp[n][0] - dr_lp[n][1]) * c; pv[n] = nv[n]; nv[n] = dr_lp[n][1]; }
     }
     float yl = (par & 1u ? 0.5f * (pv[0] + nv[0]) : nv[0]) + brv[0], yr = (par & 1u ? 0.5f * (pv[1] + nv[1]) : nv[1]) + brv[1];
@@ -494,7 +491,7 @@ static void engine_frame(float *outl, float *outr)
     float x[NS], pl, pr, dl = 0.0f, dr = 0.0f;
     x[S_DRONE] = 0.0f;
     if (dbg_off & 1u) pl = pr = 0.0f; else piano_next(&pl, &pr);
-    if (wt_fam != lang.fam && lang.fam >= 4) wt_build(lang.fam);
+    if (wt_fam != lang.fam && lang.fam) wt_build(lang.fam);
     x[S_SUB] = dbg_off & 4u ? 0.0f : sub_next() * LVLF[lang.fam];
     x[S_PAD] = dbg_off & 8u ? 0.0f : pad_next() * LVLF[lang.fam];
     float de = senv_next(&dn_e);
