@@ -200,8 +200,14 @@ static volatile int8_t sing_cur = -1;                      /* SINGING page: the 
 static volatile uint8_t sing_n, sing_len, sing_row[PQN];
 static svf_t pn_lpl, pn_lpr;
 static float pn_ck = 1.0f;                                  /* CODA: how long the piano's notes trail off */
+uint32_t plat_ms(void);
+#ifndef NKEYS
+#define NKEYS 27
+#endif
+static volatile uint32_t pn_key_ms[NKEYS];                        /* when each key's note last sounded: the lights follow the piano */
 static void piano_hit(float midi, float vel, int side)
 {
+    { int kx = (int)(midi + 0.5f) - 53; while (kx < 0) kx += 12; while (kx >= NKEYS) kx -= 12; pn_key_ms[kx] = plat_ms(); }
     int k = 0;
     for (int i = 0; i < PN_V; i++) { if (!pn[i].on) { k = i; break; } if (pn[i].age > pn[k].age) k = i; }
     float p = 0.5f + (side ? 0.22f : -0.22f);

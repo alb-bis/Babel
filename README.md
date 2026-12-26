@@ -5,8 +5,28 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.9.5.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.9.6.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
+
+## The screens
+
+<table align="center">
+<tr>
+<td align="center"><img src="docs/img/intro.png" width="240" alt="Intro"><br>Intro</td>
+<td align="center"><img src="docs/img/home.png" width="240" alt="HOME"><br>HOME</td>
+<td align="center"><img src="docs/img/sel.png" width="240" alt="SEL"><br>SEL, the instruments</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/img/fx.png" width="240" alt="FX"><br>FX, four gestures</td>
+<td align="center"><img src="docs/img/edit.png" width="240" alt="EDIT"><br>EDIT, the temperament</td>
+<td align="center"><img src="docs/img/env.png" width="240" alt="ENV"><br>ENV, pronunciation</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/img/lfo.png" width="240" alt="LFO"><br>LFO, intonation</td>
+<td align="center"><img src="docs/img/sing.png" width="240" alt="ARP"><br>ARP, singing</td>
+<td align="center"><img src="docs/img/tower.png" width="240" alt="SEQ"><br>SEQ, the tower</td>
+</tr>
+</table>
 
 ## The idea
 
@@ -50,7 +70,7 @@ time, so the harmony is always close to what came before.
 | EDIT | The temperament of the whole piece (below) |
 | HOME | Back to the wheel |
 | SEQ | The tower of Babel, swaying in the wind, with a line of old verse ("There was once a tower, and then there was none. Press SEQ to scatter its tongues."); pressed again, the tower and its words fade out and the home slowly fades in with a new world and new words |
-| Keys | They play the piano, F3 up to G5 (on the FX page the first keys are the gestures) |
+| Keys | They play the piano, F3 up to G5 (on the FX page the first keys are the gestures). The lights of the keys follow the notes the piano plays, by itself or under your hands |
 | PLAY | Start and stop |
 | REC | Freeze the language, or let it live again |
 | OCT- / OCT+ | A fifth down / a fifth up round the circle of fifths: the whole piece moves to the new key (the key name is shown); twelve steps come back home. The key is saved |

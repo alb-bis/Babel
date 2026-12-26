@@ -1008,7 +1008,9 @@ static void paint_intro(int t)
     }
     int ta = ease(ramp(ut, 400u, 1500u)) * (256 - ease(ramp(ut, 5000u, 5900u))) / 256;     /* the name */
     int tb = ease(ramp(ut, 1500u, 2600u)) * (256 - ease(ramp(ut, 5000u, 5700u))) / 256;    /* what it is */
+    int tc = ease(ramp(ut, 2400u, 3500u)) * (256 - ease(ramp(ut, 5000u, 5700u))) / 256;    /* who made it */
     if (ta > 0) big_text(CX, CY - 24, "BABEL", mixc(GROUND, INK, ta), 4);
+    if (tc > 0) txt(CX - tw("A GENERATIVE SYNTH BY ALB:BIS") / 2, 222, &FONT_XS, "A GENERATIVE SYNTH BY ALB:BIS", mixc(GROUND, SOFT, tc * 200 / 256));
     if (tb > 0) {
         uint16_t c = mixc(GROUND, SOFT, tb);
         txt(CX - tw("FROM LANGUAGE") / 2, CY + 12, &FONT_XS, "FROM LANGUAGE", c);
@@ -1066,7 +1068,7 @@ void app_frame(void)
     uint32_t lit = 0, bl = (frozen ? 1u << B_REC : 0u) | (playing ? 1u << B_PLAY : 0u) | (ui.page == PG_FX ? 1u << B_FX : 0u) | (ui.page == PG_EDIT ? 1u << B_EDIT : 0u) | (ui.page == PG_INS ? 1u << B_SEL : 0u) | (ui.page == PG_ENV ? 1u << B_ENV : 0u) | (ui.page == PG_SING || lang.arp[0] ? 1u << B_ARP : 0u) | (ui.page == PG_TOWER ? 1u << B_SEQ : 0u) | (ui.page == PG_LFO || lang.lfo[2] ? 1u << B_LFO : 0u) | (ui.page == PG_GLO ? 1u << B_GLO : 0u);
     for (int i = 0; i < NT; i++) if (ui.fx_lat[i]) bl |= 1u << B_FX;
     if (ui.page == PG_FX) lit = fx_shown() | (fx_shown() ? 1u << FX_CLEAR : 0u);
-    else if (ui.page == PG_HOME) for (int k = 0; k < NS; k++) if (vu[k] > 0.4f) lit |= 1u << WHITE[k];
+    else { uint32_t nw = plat_ms(); for (int k = 0; k < NKEYS; k++) if (nw - pn_key_ms[k] < 400u) lit |= 1u << k; }   /* the keys the piano is playing, whoever plays it */
     plat_glow(1);
     plat_leds(bl, lit);
 }

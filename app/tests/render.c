@@ -8,6 +8,7 @@
 #define PLAT_POOL
 static inline int32_t clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 #include "../engine.h"
+uint32_t plat_ms(void) { return 0; }
 int main(int c, char **v)
 {
     const char *out = c > 1 ? v[1] : "/tmp/babel.wav";
