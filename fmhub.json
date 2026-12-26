@@ -1,0 +1,16 @@
+{
+  "what": "An ambient instrument that evolves like a language: four voices, one per humour, teach each other their words. Play the piano on the keys and steer the balance of the humours with the four knobs.",
+  "displayname": "BABEL",
+  "author": "alb-bis",
+  "kinds": [
+    "synth"
+  ],
+  "devices": [
+    "m-vave-fm-1"
+  ],
+  "image": "docs/img/hub-cover.png",
+  "color": "#B89A5A",
+  "sounds": "CC0: piano sample from the Versilian Community Sample Library (https://github.com/sgossner/VCSL); all other sounds are synthesised in code",
+  "verify": "hub-9ae00a05",
+  "play": "https://alb-bis.github.io/Babel/play/"
+}
