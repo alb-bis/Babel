@@ -236,16 +236,21 @@ static void drone_next(float *out_l, float *out_r)
     if (dr_gt == 0.0f && dr_g <= 0.0f) { *out_l = *out_r = 0.0f; return; }
     static uint8_t n16;
     if (!(n16++ & 15u)) dr_ga = dr_gm * fm_sin_turns(dr_g * 0.25f);                  /* a quarter sine in and out */
-    for (int v = 0; v < 2; v++) { if (dr_f[v] < 1.0f) dr_f[v] = dr_t[v]; dr_f[v] += (dr_t[v] - dr_f[v]) * 0.0002f; }   /* it glides to the new notes */
-    float fr[6] = {dr_f[0], dr_f[0] * 1.004f, dr_f[1] * 0.997f, dr_f[0] * 0.996f, dr_f[0] * 1.002f, dr_f[1] * 1.003f}, s2[2] = {0.0f, 0.0f};
-    dr_lfo += 0.117f / SR; if (dr_lfo >= 1.0f) dr_lfo -= 1.0f;
-    float c = (0.072f + 0.07f * (0.5f - 0.5f * fm_sin_turns(dr_lfo + 0.25f))) * (0.5f + fm_clampf(dn_cut * cutm, 0.0f, 1.5f));   /* the vowel opens it a little */
-    for (int k = 0; k < 6; k++) {
-        dr_ph[k] += fr[k] * lfo_vm[S_DRONE] * (1.0f / SR); if (dr_ph[k] >= 1.0f) dr_ph[k] -= 1.0f;
-        s2[k / 3] += (2.0f * dr_ph[k] - 1.0f) * (k % 3 == 2 ? 0.6f : 1.0f);
+    static uint8_t par; static float pv[2], nv[2];
+    if (!(par++ & 1u)) {                                                             /* the saws and the filters are dark and slow: they run at half the rate, and the odd samples are the mean of two */
+        for (int v = 0; v < 2; v++) { if (dr_f[v] < 1.0f) dr_f[v] = dr_t[v]; dr_f[v] += (dr_t[v] - dr_f[v]) * 0.0004f; }   /* it glides to the new notes */
+        float fr[6] = {dr_f[0], dr_f[0] * 1.004f, dr_f[1] * 0.997f, dr_f[0] * 0.996f, dr_f[0] * 1.002f, dr_f[1] * 1.003f}, s2[2] = {0.0f, 0.0f};
+        dr_lfo += 0.117f * (2.0f / SR); if (dr_lfo >= 1.0f) dr_lfo -= 1.0f;
+        float c = (0.072f + 0.07f * (0.5f - 0.5f * fm_sin_turns(dr_lfo + 0.25f))) * (0.5f + fm_clampf(dn_cut * cutm, 0.0f, 1.5f));   /* the vowel opens it a little */
+        c = 2.0f * c - c * c;                                                        /* the same pole at twice the step */
+        for (int k = 0; k < 6; k++) {
+            dr_ph[k] += fr[k] * lfo_vm[S_DRONE] * (2.0f / SR); if (dr_ph[k] >= 1.0f) dr_ph[k] -= 1.0f;
+            s2[k / 3] += (2.0f * dr_ph[k] - 1.0f) * (k % 3 == 2 ? 0.6f : 1.0f);
+        }
+        for (int n = 0; n < 2; n++) { dr_lp[n][0] += (s2[n] - dr_lp[n][0]) * c; dr_lp[n][1] += (dr_lp[n][0] - dr_lp[n][1]) * c; pv[n] = nv[n]; nv[n] = dr_lp[n][1]; }
     }
-    for (int n = 0; n < 2; n++) { dr_lp[n][0] += (s2[n] - dr_lp[n][0]) * c; dr_lp[n][1] += (dr_lp[n][0] - dr_lp[n][1]) * c; }
-    float L = dr_lp[0][1] * 0.4266f * dr_ga, R = dr_lp[1][1] * 0.4266f * dr_ga, m = 0.5f * (L + R), wl, wr;
+    float yl = par & 1u ? 0.5f * (pv[0] + nv[0]) : nv[0], yr = par & 1u ? 0.5f * (pv[1] + nv[1]) : nv[1];
+    float L = yl * 0.4266f * dr_ga, R = yr * 0.4266f * dr_ga, m = 0.5f * (L + R), wl, wr;
     wide(m, dbg_off & 64u ? 0.0f : (float)lang.ins[S_DRONE][2] * 0.02f, &wl, &wr);                          /* TALK: one speaker, then two, then three */
     *out_l = wl + (L - m); *out_r = wr - (L - m);
 }

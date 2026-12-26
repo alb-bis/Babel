@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.8.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.8.1.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -97,7 +97,7 @@ When a voice speaks, the syllable travels across the wheel and the listener may 
 
 **Paper.** The screens are no longer black: a warm paper ground with dark ink, and the four humours' colours deepened to read on it (pink, ochre, teal and violet). The intro's lines and the halo of a long-ruling humour are lit stronger so that they show on the light ground.
 
-**A simpler drone.** The drone is now six saws, three a side: the root, a slightly detuned copy, and the fifth, through two slow low-passes whose cutoff opens and closes. It costs a fraction of the old one (partials, breath of noise, four layers), and TALK now doubles and then triples it. A note change is a glide, not a crossfade.
+**A simpler drone.** The drone is now six saws, three a side: the root, a slightly detuned copy, and the fifth, through two slow low-passes whose cutoff opens and closes. The saws and filters are dark and slow, so they run at half the sample rate and are interpolated up. It costs a fraction of the old one (partials, breath of noise, four layers), and TALK now doubles and then triples it. A note change is a glide, not a crossfade.
 
 **The harmony travels.** Besides the words, the harmony has a root of its own that every voice follows. At the start of each word it may move to another degree of the mode (fourths and fifths are favoured, and it likes to come home to the tonic), but only to one where nobody clashes. So the chords keep going somewhere even while the words stand still; if a coinage cannot be mended over the current root, the harmony returns to the tonic.
 
