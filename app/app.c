@@ -214,7 +214,7 @@ static void input(void)
     }
     if ((e = plat_enc(EN_SELECT))) {
         if (ui.page == PG_FX) { ui.fx_to = (uint8_t)((ui.fx_to + NT + 1 + (e > 0 ? 1 : -1)) % (NT + 1)); fx_send(); }
-        else if (ui.page == PG_GLO) ui.glo_cur = (uint8_t)((ui.glo_cur + 9 + (e > 0 ? 1 : 8)) % 9);
+        else if (ui.page == PG_GLO) ui.glo_cur = (uint8_t)((ui.glo_cur + 7 + (e > 0 ? 1 : 6)) % 7);
         else if (ui.page == PG_INS) ui.ins = (uint8_t)((ui.ins + NS + (e > 0 ? 1 : -1)) % NS);
         else if (ui.page == PG_ENV) ui.env = (uint8_t)((ui.env + NS + (e > 0 ? 1 : -1)) % NS);
         else if (ui.page == PG_LFO) lang.lfo[0] = (uint8_t)((lang.lfo[0] + 3 + (e > 0 ? 1 : -1)) % 3);
@@ -611,7 +611,7 @@ static void paint_ins(void)
 {
     static const char *const IK[4] = {"LEVEL", "TONE", "TALK", "EAR"};
     static const char *const IC[4] = {"HOW LOUD IT SOUNDS", "HOW BRIGHT IT SOUNDS", "", "HOW READILY IT LEARNS"};
-    static const char *const TC[NS] = {"", "PURE SINES TO ROUGH SAWS", "ROUND TO GRITTY", "SOFT TO GLASSY"};   /* what TALK does to each voice's sound */
+    static const char *const TC[NS] = {"", "ONE VOICE, TWO, THEN THREE", "ROUND TO GRITTY", "SOFT TO GLASSY"};   /* what TALK does to each voice's sound */
     int n = ui.ins;
     uint16_t col = SCOL[n];
     spaced(8, 3, "INSTRUMENTS", INK, 2);
@@ -812,7 +812,7 @@ static int words_apart(void)                              /* 0..100: how differe
 
 static void paint_glo(void)
 {
-    static const char *const BN[9] = {"PIANO", "DRONE", "SUB", "PAD", "FX", "REVERB", "SAWS", "SINES", "NOISE"};
+    static const char *const BN[7] = {"PIANO", "DRONE", "SUB", "PAD", "FX", "REVERB", "DOUBLER"};
     char t[20]; uint32_t c = plat_cpu_pct();
     txt(8, 2, &FONT_B, "GLO", INK);
     spaced(60, 6, "LOAD", SOFT, 1);
@@ -826,7 +826,7 @@ static void paint_glo(void)
         box(76 + i * 2, 62 - h, 2, h + 1, glo_hist[k] > 85 ? RUST : SCOL[S_SUB]);
     }
     box(76, 25, 160, 1, DIM);                               /* 100% */
-    for (int i = 0; i < 9; i++) {                           /* the blocks that can be switched off: the voices, the effects, and the drone's parts */
+    for (int i = 0; i < 7; i++) {                           /* the blocks that can be switched off: the voices, the effects, and the drone's doubler */
         int x = 6 + (i / 3) * 80, y = 74 + (i % 3) * 12, off = dbg_off >> i & 1;
         spaced(x + 6, y, BN[i], i == ui.glo_cur ? INK : (i > 5 ? DIM : SOFT), 1);
         spaced(x + 12 + spaced_w(BN[i], 1), y, off ? "OFF" : "ON", off ? RUST : SPALE, 1);

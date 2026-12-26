@@ -16,7 +16,7 @@
 #define SR 22050.0f
 
 static lang_t lang = {.solve = 40, .coagula = 80, .ascendit = 70, .renovat = 0, .base_mode = M_DORIAN, .arp = {0, 60, 50, 50}, .lfo = {0, 35, 0, 50},
-    .ins = {{50, 100, 0, 50}, {50, 100, 50, 50}, {50, 100, 0, 50}, {50, 100, 50, 50}},
+    .ins = {{50, 100, 0, 50}, {50, 100, 35, 50}, {50, 100, 0, 50}, {50, 100, 50, 50}},
     .env = {{50, 50, 0, 0}, {50, 50, 0, 0}, {50, 50, 0, 0}, {50, 50, 0, 0}}};   /* ENV: ONSET, CODA, STRESS, CADENCE. TALK: the grand, saws and sines in balance, round, a moderate shimmer */
 static event_t event;
 static volatile uint8_t playing = 1, frozen;
@@ -193,102 +193,67 @@ static void piano_next(float *l, float *r)
     *l = svf_lp(&pn_lpl, a, f, 0.8f) * 0.9f; *r = svf_lp(&pn_lpr, b, f, 0.8f) * 0.9f;
 }
 
-/* ---- DRONE: two voices (a note and, if the harmony allows, its fifth), each of three layers */
-#define DN_P 8
-#define DN_X 6.0f                                       /* seconds a note takes to melt into the next */
-typedef struct {
-    float f, ft, g, gt, cph[3], pw[3], pwv[3], pph[DN_P], pa[DN_P], pd[DN_P], pc[DN_P], drift[3], det, dxs, pp, pn, bp, bn;
-    svf_t lp[2], rb[3]; float ff, bf[3], gm, ga;
-    uint32_t n;
-} dron_t;
-static dron_t dn[4];                                  /* two notes, each in two layers: a new note starts in the idle layer while the old one fades out */
-static float dn_rel = 1.0f;                              /* how much faster than usual the notes fade: 4 after STOP */
-static uint8_t dn_L[2];
-static float dn_ft[2];
-static void dn_apply(int v, float f)                   /* the old layer fades out, the idle one fades in with the new note */
-{
-    dn[v * 2 + dn_L[v]].gt = 0.0f;
-    dn_L[v] ^= 1u;
-    dron_t *d = &dn[v * 2 + dn_L[v]];
-    dn_ft[v] = f;
-    if (f > 0.0f) { d->ft = d->f = f; d->g = 0.0f; d->gt = (v ? 0.7f : 1.0f) * dn_str; } else d->gt = 0.0f;
-}
+/* ---- DRONE: two notes (a note and, if the harmony allows, its fifth), six saws, a slow filter that opens and closes; TALK doubles it, then triples it.
+ * The idea is the drone of Submerged, an effect there; the doubler is Sunnn's. */
+#define DN_X 6.0f                                       /* seconds a note takes to come in */
+static float dn_ft[2];                                  /* the notes the word asks for (0: none) */
+static float dr_f[2], dr_t[2], dr_g, dr_gt, dr_gm, dr_ga, dr_ph[6], dr_lp[2][2], dr_lfo, dn_rel = 1.0f;
 static senv_t dn_e;
 static float dn_bright, dn_cut;
-static float dron_next(int v, float *out_l, float *out_r)
+static int drone_layers(void) { return dr_g > 0.001f ? 1 + (dn_ft[1] > 0.0f) : 0; }
+#define WB 2048                                         /* the doubler / tripler: five slowly moving taps of a short line */
+static float wbuf[WB] PLAT_POOL;
+static int wi, wa[5]; static float wf[5], wlf_ph[5];
+static float wlfo(int k, float hz) { wlf_ph[k] += hz * (1.0f / SR); if (wlf_ph[k] >= 1.0f) wlf_ph[k] -= 1.0f; return fm_sin_turns(wlf_ph[k]); }
+static inline float wtap(int k) { float p = wbuf[wa[k]]; return p + (wbuf[(wa[k] + 1) & (WB - 1)] - p) * wf[k]; }
+static void wide(float x, float w, float *l, float *r)
 {
-    dron_t *d = &dn[v];
-    d->f = d->ft;                                                                     /* no glide: sliding through other pitches would meet the other voices in dissonance */
-    if (d->gt > 0.0f) { d->gm = d->gt; d->g += dn_up / (DN_X * SR); if (d->g > 1.0f) d->g = 1.0f; }   /* the layer's own ramp, 0..1, the same length both ways: */
-    else { d->g -= dn_rel * dn_down / (DN_X * SR); if (d->g < 0.0f) d->g = 0.0f; }
-    if (d->gt == 0.0f && d->g <= 0.0f) return 0.0f;
-    if (!(d->n & 15u)) d->ga = d->gm * fm_sin_turns(d->g * 0.25f);                      /* a quarter sine in, a quarter cosine out: two notes cross at constant power */
-    float dt = d->f * lfo_vm[S_DRONE] * (1.0f / SR);
-    if (!(d->n & 15u)) d->det = (0.0032f + 0.0035f * gritv) * (1.0f + 0.4f * d->drift[0]);   /* the side saws' detune, a fraction of the pitch: slow, so updated every 16 samples */
-    float det = d->det;
-    float ch = 0.0f;
-    static const float SW[3] = {0.21f, 0.29f, 0.37f}, SIDE[3] = {0.0f, -1.0f, 1.0f};
-    int fade = d->gt == 0.0f;                                                           /* a layer on its way out is drawn cheaply: the centre saw and the sines, no breath */
-    if (!(d->n & 15u)) for (int j = 0; j < 3; j++) { d->pw[j] = wrap1(d->pw[j] + SW[j] * (16.0f / SR)); d->pwv[j] = 0.5f + 0.18f * fm_sin_turns(d->pw[j]); }   /* the pulse width sways slowly: updated every 16 samples */
-    for (int j = 0; j < (fade || (dbg_off & 64u) ? 1 : 3); j++) {
-        float dj = dt * (1.0f + SIDE[j] * det);
-        d->cph[j] += dj; if (d->cph[j] >= 1.0f) d->cph[j] -= 1.0f;
-        float p2 = d->cph[j] + d->pwv[j]; if (p2 >= 1.0f) p2 -= 1.0f;
-        ch += 2.0f * (d->cph[j] - p2) - blep(d->cph[j], dj) + blep(p2, dj);      /* two saws a pulse width apart: the straight parts cancel to a constant */
+    wbuf[wi] = x;
+    float a = 1.0f - w, b, c = 0.0f;
+    if (a < 0.0f) a = 0.0f;
+    if (w <= 1.0f) b = w; else { b = 2.0f - w; c = w - 1.0f; }
+    static uint8_t lc;
+    if (!(lc++ & 3)) {                                   /* slow: every fourth sample */
+        float s1 = wlfo(0, 0.41f * 4.0f), s2 = wlfo(1, 3.1f * 4.0f), s3 = wlfo(2, 0.33f * 4.0f), s4 = wlfo(3, 2.7f * 4.0f), s5 = wlfo(4, 0.37f * 4.0f);
+        float dly[5] = {(0.013f + 0.0007f * s1 + 0.0004f * s2) * SR, (0.029f + 0.0008f * s3 + 0.0004f * s4) * SR, (0.0117f + 0.0007f * s5 + 0.0003f * s2) * SR,
+                        (0.0273f + 0.0009f * s3 + 0.0004f * s4) * SR, (0.0481f + 0.0008f * s1 + 0.0003f * s4) * SR};
+        for (int k = 0; k < 5; k++) { float p = (float)wi - dly[k]; if (p < 0.0f) p += (float)WB; int ia = (int)p; wa[k] = ia; wf[k] = p - (float)ia; }
+    } else for (int k = 0; k < 5; k++) wa[k] = (wa[k] + 1) & (WB - 1);
+    float dl = 0, dr = 0, tl = 0, tr = 0;
+    if (b > 0.001f) { dl = wtap(0) * 0.9f + x * 0.35f; dr = wtap(1) * 0.9f + x * 0.35f; }
+    if (c > 0.001f) {
+        float t1 = wtap(2), t2 = wtap(3), t3 = wtap(4);
+        tl = t1 * 0.85f + t2 * 0.55f + x * 0.2f; tr = t3 * 0.85f + t2 * 0.55f + x * 0.2f;
     }
-    if (fade) ch *= 2.2f;                                                               /* a layer on its way out keeps one saw, made louder to stand for the three */
-    if (dbg_off & 64u) ch *= 1.0f;
-    if (!(d->n++ & 15u)) {
-        float ce = fm_clampf(dn_cut * cutm, 0.0f, 1.0f), hc = 1.0f + 39.0f * ce * ce;
-        d->dxs = (50.0f - (float)lang.ins[S_DRONE][2]) * 0.02f;
-        d->ff = svf_f(fm_clampf(d->f * hc, 60.0f, 9000.0f)); d->bf[0] = svf_f(d->f * 4.0f); d->bf[1] = svf_f(d->f * 6.02f); d->bf[2] = svf_f(d->f * 9.96f); }   /* the breath's resonances at half the rate: twice the step */
-    float dx = d->dxs;                           /* TALK: from rough saws (-1 at the right) to pure sines (+1 at the left) */
-    ch = svf_lp(&d->lp[0], ch, d->ff, 1.2f) * 0.20f * (1.0f - 0.8f * dx);
-    if (!(d->n & 4095u)) {
-        for (int k = 0; k < DN_P; k++) {
-            d->pd[k] += (-d->pd[k] * 0.2f + 0.45f * noise()); d->pd[k] = fm_clampf(d->pd[k], -1.0f, 1.0f);
-            d->pa[k] = fm_exp2f(-(0.6f + 1.6f * (1.0f - fm_clampf(dn_cut * cutm * 0.7f, 0.0f, 1.0f))) * fm_log2f((float)(k + 1))) * (k & 1 ? 0.7f : 1.0f) * 0.17f;
-        }
-        for (int k = 0; k < DN_P; k++) d->pc[k] = d->pa[k] * (1.0f + 0.6f * d->pd[k]);       /* each partial's level, the product kept for the 4096 samples it holds */
-        d->drift[0] = fm_clampf(d->drift[0] * 0.8f + 0.5f * noise(), -1.0f, 1.0f);
+    if (++wi >= WB) wi = 0;
+    *l = x * a + dl * b + tl * c; *r = x * a + dr * b + tr * c;
+}
+static void drone_next(float *out_l, float *out_r)
+{
+    if (dn_ft[0] > 0.0f) { dr_t[0] = dn_ft[0]; dr_t[1] = dn_ft[1] > 0.0f ? dn_ft[1] : 2.0f * dn_ft[0]; }   /* no second note: its octave */
+    if (dr_gt > 0.0f) { dr_gm = dr_gt; dr_g += dn_up / (DN_X * SR); if (dr_g > 1.0f) dr_g = 1.0f; }
+    else { dr_g -= dn_rel * dn_down / (DN_X * SR); if (dr_g < 0.0f) dr_g = 0.0f; }
+    if (dr_gt == 0.0f && dr_g <= 0.0f) { *out_l = *out_r = 0.0f; return; }
+    static uint8_t n16;
+    if (!(n16++ & 15u)) dr_ga = dr_gm * fm_sin_turns(dr_g * 0.25f);                  /* a quarter sine in and out */
+    for (int v = 0; v < 2; v++) { if (dr_f[v] < 1.0f) dr_f[v] = dr_t[v]; dr_f[v] += (dr_t[v] - dr_f[v]) * 0.0002f; }   /* it glides to the new notes */
+    float fr[6] = {dr_f[0], dr_f[0] * 1.004f, dr_f[1] * 0.997f, dr_f[0] * 0.996f, dr_f[0] * 1.002f, dr_f[1] * 1.003f}, s2[2] = {0.0f, 0.0f};
+    dr_lfo += 0.117f / SR; if (dr_lfo >= 1.0f) dr_lfo -= 1.0f;
+    float c = (0.072f + 0.07f * (0.5f - 0.5f * fm_sin_turns(dr_lfo + 0.25f))) * (0.5f + fm_clampf(dn_cut * cutm, 0.0f, 1.5f));   /* the vowel opens it a little */
+    for (int k = 0; k < 6; k++) {
+        dr_ph[k] += fr[k] * lfo_vm[S_DRONE] * (1.0f / SR); if (dr_ph[k] >= 1.0f) dr_ph[k] -= 1.0f;
+        s2[k / 3] += (2.0f * dr_ph[k] - 1.0f) * (k % 3 == 2 ? 0.6f : 1.0f);
     }
-    float pa, br = 0.0f;
-    if (d->n & 1u) {                                                                    /* the partials and the breath are dark and slow: they run at half the rate, and the odd samples are the mean of two */
-        pa = d->pn; br = d->bn;
-    } else {
-        d->pp = d->pn; d->bp = d->bn;
-        float pq = 0.0f;                                                                /* partials: the harmonics of one phase (one sine, one cosine and a recurrence), each level drifting by itself */
-        d->pph[0] = wrap1(d->pph[0] + d->f * lfo_vm[S_DRONE] * (2.0f / SR));
-        {   float s0 = 0.0f, s1 = fm_sin_turns(d->pph[0]), c2 = 2.0f * fm_sin_turns(d->pph[0] + 0.25f);
-            int kmax = (int)(5000.0f / d->f); if (kmax > DN_P) kmax = DN_P;
-            if (dbg_off & 128u) kmax = 0;
-            for (int k = 0; k < kmax; k++) {
-                pq += s1 * d->pc[k];
-                float s2 = c2 * s1 - s0; s0 = s1; s1 = s2;
-            }
-        }
-        d->pn = pq;
-        float bq = 0.0f;
-        if (!fade && !(dbg_off & 256u)) {                                               /* breath: noise through three resonances */
-            float nz = noise() * 0.3f;
-            bq = svf_bp(&d->rb[0], nz, d->bf[0], 0.05f) + 0.8f * svf_bp(&d->rb[1], nz, d->bf[1], 0.05f)
-                     + 0.5f * svf_bp(&d->rb[2], nz, d->bf[2], 0.05f);
-            bq *= (0.55f + 0.7f * gritv) * 0.22f;
-        }
-        d->bn = bq;
-        pa = 0.5f * (d->pp + d->pn); br = 0.5f * (d->bp + d->bn);
-    }
-    float x = (ch + pa * (1.0f + 0.8f * dx) + br) * d->ga;
-    static const float PL[2] = {0.84852814f, 0.52915026f}, PR[2] = {0.52915026f, 0.84852814f};   /* sqrt(1-pan), sqrt(pan) for pan 0.28 and 0.72 */
-    *out_l += x * PL[v >> 1]; *out_r += x * PR[v >> 1];
-    return x;
+    for (int n = 0; n < 2; n++) { dr_lp[n][0] += (s2[n] - dr_lp[n][0]) * c; dr_lp[n][1] += (dr_lp[n][0] - dr_lp[n][1]) * c; }
+    float L = dr_lp[0][1] * 0.4266f * dr_ga, R = dr_lp[1][1] * 0.4266f * dr_ga, m = 0.5f * (L + R), wl, wr;
+    wide(m, dbg_off & 64u ? 0.0f : (float)lang.ins[S_DRONE][2] * 0.02f, &wl, &wr);                          /* TALK: one speaker, then two, then three */
+    *out_l = wl + (L - m); *out_r = wr - (L - m);
 }
 
 /* ---- the effects and the room (fx.h, echo.h, from Sunnn). A sixteenth is an eighth of a slot; a bar is two slots. */
 static float s16(void) { return slot_len * SR * 0.125f; }
 #include "fx.h"
 #include "echo.h"
-static int drone_layers(void) { int n = 0; for (int v = 0; v < 4; v++) n += dn[v].g > 0.0f || dn[v].gt > 0.0f; return n; }
 static void fx_clear(void)
 {
     memset(ch_a, 0, sizeof ch_a); memset(ch_b, 0, sizeof ch_b); memset(fl_a, 0, sizeof fl_a); memset(fl_b, 0, sizeof fl_b);
@@ -309,7 +274,7 @@ static void engine_release(void)
 {
     sb.gt = 0.0f; for (int i = 0; i < NS; i++) vwait[i] = 0;
     for (int k = 0; k < 4; k++) pd.gt[k] = 0.0f;
-    for (int v = 0; v < 4; v++) dn[v].gt = 0.0f;
+    dr_gt = 0.0f;
     dn_ft[0] = dn_ft[1] = 0.0f;
     for (int q = 0; q < PQN; q++) pq[q].pend = 0;
     dn_rel = 4.0f;
@@ -320,7 +285,7 @@ static void engine_silence(void)
     dn_rel = 1.0f; for (int i = 0; i < NS; i++) vwait[i] = 0;
     sb.gt = 0.0f; sb.g = 0.0f; pd.n = 0;
     for (int k = 0; k < 4; k++) { pd.gt[k] = 0.0f; pd.g[k] = 0.0f; }
-    for (int v = 0; v < 4; v++) { dn[v].gt = 0.0f; dn[v].g = 0.0f; } dn_ft[0] = dn_ft[1] = 0.0f;
+    dr_gt = 0.0f; dr_g = 0.0f; dn_ft[0] = dn_ft[1] = 0.0f; memset(wbuf, 0, sizeof wbuf);
     for (int i = 0; i < PN_V; i++) pn[i].on = 0;
     for (int q = 0; q < PQN; q++) pq[q].pend = 0;
     fx_clear();
@@ -357,19 +322,15 @@ static void snd_drone(void)
 {
     int pos = (int)(lang.slot % NSYL), n, notes[8];
     const speaker_t *sp = lang.sp;
-    /* DRONE: it changes every other slot and holds its note through the next; a new note comes in beside the old, which fades out (no glide) */
+    /* DRONE: it changes every other slot and holds its notes through the next; they glide to the new ones */
     if (lang.slot % DH == 0) {
         if (!sp[S_DRONE].muted && (n = lang_notes(&lang, S_DRONE, pos, notes)) > 0) {
             const syl_t *y = &sp[S_DRONE].s[(lang.slot / DH) % NSYL];
             dn_str = stress_g(S_DRONE, (int)((lang.slot / DH) % NSYL));
-            for (int v = 0; v < 2; v++) {
-                float f = v < n ? midi_hz((float)notes[v]) : 0.0f;
-                if (f == dn_ft[v] && (f > 0.0f) == (dn[v * 2 + dn_L[v]].gt > 0.0f)) continue;
-                dn_apply(v, f);
-            }
+            dn_ft[0] = midi_hz((float)notes[0]); dn_ft[1] = n > 1 ? midi_hz((float)notes[1]) : 0.0f; dr_gt = dn_str;
             dn_bright = (float)y->v * 0.25f;
             vu[S_DRONE] = 1.0f;
-        } else { for (int v = 0; v < 4; v++) dn[v].gt = 0.0f; dn_ft[0] = dn_ft[1] = 0.0f; }
+        } else { dr_gt = 0.0f; dn_ft[0] = dn_ft[1] = 0.0f; }
     }
 }
 static void snd_piano(void)
@@ -455,9 +416,8 @@ static void engine_reset(uint32_t seed)
     lang_reset(&lang, seed);
     memset(&event, 0, sizeof event);
     engine_silence();
-    memset(&sb, 0, sizeof sb); memset(&pd, 0, sizeof pd); memset(dn, 0, sizeof dn); memset(pn, 0, sizeof pn);
-    for (int v = 0; v < 4; v++) { dn[v].pa[0] = 0.17f; for (int k = 0; k < DN_P; k++) dn[v].pc[k] = dn[v].pa[k] = 0.17f / (float)(k + 1); }
-    dn_L[0] = dn_L[1] = 0; dn_e.e = 1.0f; dn_e.k = 0.0f;
+    memset(&sb, 0, sizeof sb); memset(&pd, 0, sizeof pd); memset(pn, 0, sizeof pn);
+    dr_f[0] = dr_f[1] = 0.0f; dr_g = 0.0f; dn_e.e = 1.0f; dn_e.k = 0.0f;
     mood_apply(); cutm = cutm_t;
     slot_left = 0.0f; started = 0; slot_no = 0;
 }
@@ -487,7 +447,7 @@ static void engine_frame(float *outl, float *outr)
     x[S_SUB] = dbg_off & 4u ? 0.0f : sub_next();
     x[S_PAD] = dbg_off & 8u ? 0.0f : pad_next();
     float de = senv_next(&dn_e);
-    if (!(dbg_off & 2u)) for (int v = 0; v < 4; v++) dron_next(v, &dl, &dr);
+    if (!(dbg_off & 2u)) drone_next(&dl, &dr);
     dl *= de; dr *= de;
     x[S_PIANO] = 0.5f * (pl + pr);
     /* the four voices, each through its own inserts, then the sends: echo, room, and the dub effects */

@@ -5,7 +5,7 @@
 Firmware for the M-VAVE FM-1: an ambient instrument in which four voices, one for each of the four humours, teach each
 other their words and drift like languages do.
 
-**Version 0.7.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
+**Version 0.8.0.** It runs in the fm1-base host simulator; it has **not** been tried on a real FM-1 yet, and its CPU
 load there is unknown.
 
 ## The idea
@@ -44,7 +44,7 @@ time, so the harmony is always close to what came before.
 | ENV | The pronunciation page (below) |
 | LFO | The intonation page (below): the speech's own melody, swaying pitch, tone or pan |
 | ARP | The singing page (below); SELECT goes round off, BABBLE, CHANT |
-| GLO | Diagnostics: CPU load with a history, peak, xruns, draw time, switches to turn each block off, including the drone's saws, sines and noise (SELECT picks it, K1 toggles), the number of drone layers sounding, step length, mode, how different the words are, the four humours |
+| GLO | Diagnostics: CPU load with a history, peak, xruns, draw time, switches to turn each block off, including the drone's doubler (SELECT picks it, K1 toggles), the number of drone notes sounding, step length, mode, how different the words are, the four humours |
 | ALGORITHM | Colour of the modes: turns the four humours' modes together (Lydian to Phrygian) |
 | FX | The FX page (below) |
 | EDIT | The room (below) |
@@ -66,7 +66,7 @@ The **EDIT** page is the room, a plate reverb: for each voice SEND, TONE, PRE (p
 WIDTH and RETURN (SELECT chooses the voice or ROOM). The melancholic and phlegmatic moods lengthen the room.
 
 The **SEL** page shows one instrument at a time (SELECT picks it): LEVEL, TONE (a low-pass for that voice), TALK (the voice's timbre)
-and EAR (how readily it listens and learns). TALK is the voice's timbre: PIANO switches from the grand (spoken) to the Rhodes (sung); DRONE goes from pure sines to rough saws, SUB from round to gritty, PAD from soft to glassy.
+and EAR (how readily it listens and learns). TALK is the voice's timbre: PIANO switches from the grand (spoken) to the Rhodes (sung); DRONE goes from one voice to two and then three (a doubler, then a tripler), SUB from round to gritty, PAD from soft to glassy.
 
 The prestige changes in AUTO about every two and a half minutes, and a humour takes one to two minutes to take over. The bar answers
 as soon as K4 is turned; the sound follows slowly.
@@ -97,14 +97,13 @@ When a voice speaks, the syllable travels across the wheel and the listener may 
 
 **Paper.** The screens are no longer black: a warm paper ground with dark ink, and the four humours' colours deepened to read on it (pink, ochre, teal and violet). The intro's lines and the halo of a long-ruling humour are lit stronger so that they show on the light ground.
 
-**A lighter drone.** The drone's partials and its breath of noise are dark and slow, so they run at half the sample rate and are interpolated up; the saws stay at full rate. The sound is the same to the ear and the drone costs noticeably less CPU.
+**A simpler drone.** The drone is now six saws, three a side: the root, a slightly detuned copy, and the fifth, through two slow low-passes whose cutoff opens and closes. It costs a fraction of the old one (partials, breath of noise, four layers), and TALK now doubles and then triples it. A note change is a glide, not a crossfade.
 
 **The harmony travels.** Besides the words, the harmony has a root of its own that every voice follows. At the start of each word it may move to another degree of the mode (fourths and fifths are favoured, and it likes to come home to the tonic), but only to one where nobody clashes. So the chords keep going somewhere even while the words stand still; if a coinage cannot be mended over the current root, the harmony returns to the tonic.
 
 ## The drone
 
-It changes slowly: a note is held for three steps (about 25 s), and the next one enters beside it while the old one fades out. There is no glide, so it
-never slides through pitches that would clash with the other voices.
+It changes slowly: a note is held for three steps (about 25 s) and glides to the next, along with its fifth (or its octave when the harmony allows no fifth). TALK turns one voice into two, then into three.
 
 ## Build
 
@@ -124,8 +123,7 @@ GPL-3.0-only (see `LICENSE`). Built on [fm1-base](https://github.com/charlesvest
 
 - Piano: a note of the Kawai grand from the Versilian Community Sample Library (CC0), cleaned of noise; and a Rhodes note (`app/pn_rhodes.h`): the first note of ["Spooky - Rhodes Piano"](https://freesound.org/people/mrzombieuk/sounds/717601/) by mrzombieuk (Freesound, CC0), cut, resampled and cleaned of its built-in tremolo.
 - FX page and the echo and room: from [Sunnn](https://github.com/alb-bis/Sunnn) (`app/fx.h`, `app/echo.h`, MPL-2.0), which took them from Submerged and MemCard.
-- Drone: new code, inspired by the CHOIR, PARTIALS and BREATH voices of
-  [frasil](https://github.com/styvesgoupil/frasil) by styvesgoupil (MPL-2.0). No code is copied from it.
+- Drone: the six detuned saws and the slow filter come from the DRONE effect of [Submerged](https://github.com/alb-bis/Submerged); the doubler / tripler from [Sunnn](https://github.com/alb-bis/Sunnn) (`wide`, MPL-2.0). An earlier drone was inspired by the CHOIR, PARTIALS and BREATH voices of [frasil](https://github.com/styvesgoupil/frasil) by styvesgoupil (MPL-2.0); no code was copied from it.
 - The language model follows the idea of the Language Evolution Simulation by
   [fatiherikli](https://github.com/fatiherikli/language-evolution-simulation), forked by
   [benjl](https://github.com/benjl/language-evolution-simulation). No code is copied from it.
