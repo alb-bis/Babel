@@ -456,8 +456,13 @@ static void paint_home(void)
         }
     }
     spaced(8, 3, "BABEL", INK, 2);
-    {   int dom = 0; for (int q = 1; q < NS; q++) if (lang.mood[q] > lang.mood[dom]) dom = q;   /* the mode's name, flush right, in the colour of the humour that leads */
-        txt(232 - tw(MNAME[emode(&lang, lang.mode, 0)]), 3, &FONT_XS, MNAME[emode(&lang, lang.mode, 0)], mixc(SOFT, SCOL[dom], (int)(lang.mood[dom] * 230.0f)));
+    {   int dom = 0; for (int q = 1; q < NS; q++) if (lang.mood[q] > lang.mood[dom]) dom = q;   /* the mode's name, under the title, in the colour of the humour that leads */
+        txt(8, 15, &FONT_XS, MNAME[emode(&lang, lang.mode, 0)], mixc(SOFT, SCOL[dom], (int)(lang.mood[dom] * 230.0f)));
+    }
+    {   int lv = plat_battery(), usb = lv == 4, n = usb ? 3 : lv < 0 ? 0 : lv > 3 ? 3 : lv;      /* the battery: teal full, ochre two, rose one; ink on USB */
+        uint16_t c = usb ? INK : SCOL[n == 3 ? 2 : n == 2 ? 1 : 0];
+        box(205, 3, 27, 8, SOFT); box(206, 4, 25, 6, GROUND);
+        for (int i = 0; i < n; i++) box(207 + 8 * i, 5, 7, 4, c);
     }
     if (frozen) spaced(160, 3, "FROZEN", RUST, 1);
     static const int CXS[NS] = {0, -CELL, 0, CELL}, CYS[NS] = {-CELL, 0, CELL, 0};
